@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: openbooks
+          POSTGRES_PASSWORD: openbooks_ci_password
+          POSTGRES_DB: openbooks_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Format check
+        run: make fmt-check
+      - name: Lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: latest
+      - name: Test (SQLite + PostgreSQL conformance, race detector)
+        env:
+          BOOKS_TEST_POSTGRES_URL: postgres://openbooks:openbooks_ci_password@127.0.0.1:5432/openbooks_test?sslmode=disable
+        run: make test
+      - name: Build static binary
+        run: make build
+      - name: Smoke test binary
+        run: |
+          ./bin/books version --json
+          ./bin/books exit-codes --json
+          ./bin/books schema --json > /dev/null
+      - name: Lint Helm chart
+        uses: azure/setup-helm@v4
+      - name: Validate Helm chart rendering
+        run: |
+          helm lint ./charts/openbooks
+          helm lint ./charts/openbooks -f ./deploy/k8s/example.values.yaml
+          helm template openbooks ./charts/openbooks -f ./deploy/k8s/example.values.yaml > /dev/null

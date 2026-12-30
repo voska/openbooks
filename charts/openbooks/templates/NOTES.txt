@@ -1,0 +1,20 @@
+OpenBooks has been deployed!
+
+1. Bootstrap your first owner bearer token (one time):
+   kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "openbooks.fullname" . }} -- \
+     books token create --label "owner-cli" --role owner --pack all
+
+2. Sign in from your workstation in one command:
+{{- if and .Values.httpRoute.enabled (gt (len .Values.httpRoute.hostnames) 0) }}
+   books login https://{{ index .Values.httpRoute.hostnames 0 }}
+{{- else if and .Values.ingress.enabled (gt (len .Values.ingress.hosts) 0) }}
+   books login https://{{ (index .Values.ingress.hosts 0).host }}
+{{- else }}
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "openbooks.fullname" . }} 8080:{{ .Values.service.port }}
+   books login http://127.0.0.1:8080
+{{- end }}
+
+3. Verify multi-entity API & MCP surfaces:
+   - OpenAPI 3.1 docs: /v1/docs
+   - Streamable HTTP MCP (2026-07-28): /mcp
+   - Health check: /healthz

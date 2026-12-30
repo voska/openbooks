@@ -1,0 +1,79 @@
+version: 2
+
+project_name: openbooks
+
+builds:
+  - id: books
+    main: ./cmd/books
+    binary: books
+    env:
+      - CGO_ENABLED=0
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.commit={{.ShortCommit}} -X main.date={{.Date}}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - id: books
+    name_template: "books_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.md
+      - SPEC.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^chore:"
+      - "^ci:"
+
+brews:
+  - name: books
+    directory: Formula
+    homepage: "https://github.com/voska/openbooks"
+    description: "Headless, self-hosted double-entry accounting CLI & API for humans and AI agents"
+    license: "Apache-2.0"
+    repository:
+      owner: voska
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    commit_author:
+      name: voska-bot
+      email: bot@voska.dev
+    install: |
+      bin.install "books"
+    test: |
+      system "#{bin}/books", "exit-codes", "--json"
+
+scoops:
+  - name: books
+    homepage: "https://github.com/voska/openbooks"
+    description: "Headless, self-hosted double-entry accounting CLI & API for humans and AI agents"
+    license: "Apache-2.0"
+    repository:
+      owner: voska
+      name: scoop-bucket
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+
+nfpms:
+  - package_name: openbooks
+    homepage: "https://github.com/voska/openbooks"
+    maintainer: "voska <hello@voska.dev>"
+    description: "Headless, self-hosted double-entry accounting CLI & API for humans and AI agents"
+    license: "Apache-2.0"
+    formats:
+      - deb
+      - rpm

@@ -1,0 +1,71 @@
+# Example multi-entity deployment values. Replace the hostname, gateway, storage classes and namespaces.
+# Zero secrets live in this file — supply BOOKS_DB, BOOKS_MASTER_KEY, and S3 credentials via
+# a Kubernetes Secret named `openbooks-secrets` in namespace `openbooks`.
+#
+# Deploy:
+#   helm upgrade --install openbooks ./charts/openbooks -n openbooks --create-namespace \
+#     -f ./deploy/k8s/example.values.yaml
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/voska/openbooks
+
+server:
+  port: 8080
+  enableScheduler: true
+  syncInterval: "6h"
+
+# Option A: Let the chart create a dedicated CloudNativePG cluster in namespace `openbooks`:
+cnpg:
+  enabled: true
+  instances: 1
+  storage:
+    size: 10Gi
+    storageClass: standard
+
+# Create a Secret `openbooks-secrets` with:
+#   BOOKS_MASTER_KEY (32-byte base64 or OBK1-... recovery code)
+#   BOOKS_S3_ACCESS_KEY (if s3.enabled=true)
+#   BOOKS_S3_SECRET_KEY (if s3.enabled=true)
+# (When cnpg.enabled=false, also include BOOKS_DB=postgres://... inside openbooks-secrets.)
+secrets:
+  existingSecret: openbooks-secrets
+
+# Blob storage for receipts, statements, and attachments.
+# Option 1 (default below): Local ReadWriteOnce PVC (`standard`).
+# Option 2: Switch `persistence.enabled: false` and `s3.enabled: true` pointing at any
+#           S3-compatible endpoint (e.g. `https://s3.example.com`).
+persistence:
+  enabled: true
+  storageClass: standard
+  size: 50Gi
+
+s3:
+  enabled: false
+  endpoint: "https://s3.example.com"
+  bucket: "openbooks-blobs"
+  region: "us-east-1"
+
+# Gateway API route (`books.example.com`).
+httpRoute:
+  enabled: true
+  annotations:
+    example.com/healthcheck-enabled: "true"
+    example.com/healthcheck: |
+      path: /healthz
+      expect: 200
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: example-gateway
+      namespace: gateway-system
+      sectionName: https
+  hostnames:
+    - books.example.com
+
+networkPolicy:
+  enabled: true
+  ingressFromNamespaces:
+    - gateway-system
+    - monitoring

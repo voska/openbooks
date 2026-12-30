@@ -1,0 +1,140 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "openbooks.fullname" . }}
+  labels:
+    {{- include "openbooks.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- if and .Values.persistence.enabled (eq .Values.persistence.accessMode "ReadWriteOnce") }}
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "openbooks.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "openbooks.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "openbooks.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automount }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: openbooks
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - serve
+            - --bind
+            - "0.0.0.0:{{ .Values.server.port }}"
+            {{- if .Values.server.enableScheduler }}
+            - --enable-scheduler
+            - --sync-interval
+            - {{ .Values.server.syncInterval | quote }}
+            {{- end }}
+            {{- if .Values.server.allowLocalOwner }}
+            - --allow-local-owner
+            {{- end }}
+          env:
+            - name: BOOKS_KEYRING_BACKEND
+              value: "file"
+            {{- if .Values.cnpg.enabled }}
+            - name: BOOKS_DB
+              valueFrom:
+                secretKeyRef:
+                  name: {{ printf "%s-pg-app" (include "openbooks.fullname" .) }}
+                  key: uri
+            {{- else if or .Values.secrets.existingSecret .Values.secrets.inline.booksDB }}
+            - name: BOOKS_DB
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "openbooks.secretName" . }}
+                  key: {{ .Values.secrets.dbKey }}
+            {{- else if .Values.persistence.enabled }}
+            - name: BOOKS_DB
+              value: "{{ .Values.persistence.mountPath }}/books.db"
+            {{- end }}
+            {{- if or .Values.secrets.existingSecret .Values.secrets.inline.booksMasterKey }}
+            - name: BOOKS_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "openbooks.secretName" . }}
+                  key: {{ .Values.secrets.masterKeyKey }}
+                  optional: true
+            {{- end }}
+            {{- if .Values.s3.enabled }}
+            - name: BOOKS_S3_ENDPOINT
+              value: {{ .Values.s3.endpoint | quote }}
+            - name: BOOKS_S3_BUCKET
+              value: {{ .Values.s3.bucket | quote }}
+            - name: BOOKS_S3_REGION
+              value: {{ .Values.s3.region | quote }}
+            {{- if or .Values.secrets.existingSecret .Values.secrets.inline.s3AccessKey }}
+            - name: BOOKS_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "openbooks.secretName" . }}
+                  key: {{ .Values.secrets.s3AccessKeyKey }}
+            - name: BOOKS_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "openbooks.secretName" . }}
+                  key: {{ .Values.secrets.s3SecretKeyKey }}
+            {{- end }}
+            {{- else if .Values.persistence.enabled }}
+            - name: BOOKS_BLOBS
+              value: "{{ .Values.persistence.mountPath }}/blobs"
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.server.port }}
+              protocol: TCP
+          livenessProbe:
+            {{- toYaml .Values.livenessProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.readinessProbe | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.persistence.enabled }}
+            - name: data
+              mountPath: {{ .Values.persistence.mountPath }}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.persistence.enabled }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "openbooks.fullname" . }}-data
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

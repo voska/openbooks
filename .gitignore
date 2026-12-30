@@ -1,0 +1,30 @@
+# Binaries & build artifacts
+/bin/
+/dist/
+/.tools/
+*.exe
+*.test
+*.out
+coverage.txt
+
+# Local databases, blobs, and runtime state
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+/blobs/
+/data/
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

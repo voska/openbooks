@@ -1,0 +1,161 @@
+# Default values for openbooks.
+# Supports multi-entity PostgreSQL + RustFS/S3 deployments as well as single-replica SQLite PVC mode.
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/voska/openbooks
+  pullPolicy: IfNotPresent
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: ""
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  automount: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+server:
+  port: 8080
+  # Enable DB-leased periodic syncs for configured bank/card/payroll sources.
+  enableScheduler: true
+  syncInterval: "6h"
+  # NEVER enable in production; for localhost-only dev testing only.
+  allowLocalOwner: false
+
+# Secrets injection. In production (SOPS / ExternalSecrets / 1Password Operator),
+# create a Secret containing BOOKS_DB, BOOKS_MASTER_KEY, and optionally
+# BOOKS_S3_ACCESS_KEY / BOOKS_S3_SECRET_KEY, and reference it here.
+secrets:
+  existingSecret: ""
+  # Keys inside existingSecret (or inline Secret if existingSecret is empty)
+  dbKey: "BOOKS_DB"
+  masterKeyKey: "BOOKS_MASTER_KEY"
+  s3AccessKeyKey: "BOOKS_S3_ACCESS_KEY"
+  s3SecretKeyKey: "BOOKS_S3_SECRET_KEY"
+  # Optional inline secret values for quick dev/test installs only (never commit real secrets).
+  inline:
+    booksDB: ""
+    booksMasterKey: ""
+    s3AccessKey: ""
+    s3SecretKey: ""
+
+# Optional CloudNativePG (postgresql.cnpg.io/v1) PostgreSQL cluster in the same namespace.
+# When enabled and secrets.existingSecret is empty, BOOKS_DB is automatically wired from
+# the CNPG-generated `<fullname>-pg-app` Secret's `uri` key!
+cnpg:
+  enabled: false
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:16
+  storage:
+    size: 10Gi
+    storageClass: ""
+  database: openbooks
+  owner: openbooks
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+# S3 / RustFS / Cloudflare R2 content-addressed blob storage for receipts & statements.
+s3:
+  enabled: false
+  endpoint: ""
+  bucket: "openbooks-blobs"
+  region: "us-east-1"
+
+# Persistent volume for local ./blobs/ (when s3.enabled=false) or SQLite books.db.
+persistence:
+  enabled: false
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  size: 10Gi
+  mountPath: /data
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# Gateway API HTTPRoute (recommended for Envoy Gateway / Cilium / Traefik v3).
+httpRoute:
+  enabled: false
+  annotations: {}
+  parentRefs: []
+    # - group: gateway.networking.k8s.io
+    #   kind: Gateway
+    #   name: example-gateway
+    #   namespace: gateway-system
+    #   sectionName: https
+  hostnames: []
+    # - books.example.com
+
+# Classic Kubernetes Ingress (alternative to Gateway API HTTPRoute).
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: books.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# Optional least-privilege NetworkPolicy.
+networkPolicy:
+  enabled: false
+  # Namespaces permitted to reach port 8080 (e.g. Envoy Gateway / Ingress controller namespace).
+  ingressFromNamespaces: []
+    # - gateway-system
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 15
+  timeoutSeconds: 5
+
+readinessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  initialDelaySeconds: 3
+  periodSeconds: 10
+  timeoutSeconds: 5
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

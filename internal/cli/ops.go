@@ -1,0 +1,403 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/voska/openbooks/internal/api"
+	"github.com/voska/openbooks/internal/auth"
+	"github.com/voska/openbooks/internal/domain"
+	"github.com/voska/openbooks/internal/errfmt"
+	"github.com/voska/openbooks/internal/jobs"
+)
+
+// PeriodCmd manages period close locks.
+type PeriodCmd struct {
+	Lock   PeriodLockCmd   `cmd:"" help:"Lock an accounting period through a cutoff date."`
+	Reopen PeriodReopenCmd `cmd:"" help:"Reopen a locked period (owner-only, audited)."`
+	List   PeriodListCmd   `cmd:"" help:"List period locks for an entity."`
+}
+
+// PeriodLockCmd creates a soft_close or hard_close lock.
+type PeriodLockCmd struct {
+	Through string `required:"" help:"Lock cutoff date YYYY-MM-DD (inclusive)."`
+	Mode    string `default:"soft_close" enum:"soft_close,hard_close" help:"Lock strictness."`
+	Reason  string `help:"Audit reason for closing the period."`
+}
+
+// Run executes `books period lock`.
+func (c *PeriodLockCmd) Run(g *Globals) error {
+	ctx := context.Background()
+	b, target, cleanup, err := g.openBackend(ctx)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	entitySlug, err := g.requireEntity(target, "")
+	if err != nil {
+		return err
+	}
+	lock, err := b.LockPeriod(ctx, entitySlug, c.Through, domain.PeriodLockMode(c.Mode), c.Reason)
+	if err != nil {
+		return err
+	}
+	rows := [][]string{{lock.ID, lock.LockThroughDate, string(lock.Mode), lock.Reason}}
+	return emitResult(g, "period lock", entitySlug, lock, []string{"ID", "THROUGH", "MODE", "REASON"}, rows)
+}
+
+// PeriodReopenCmd reopens a locked period with an audit reason.
+type PeriodReopenCmd struct {
+	ID     string `arg:"" help:"Period lock ULID."`
+	Reason string `required:"" help:"Mandatory audit reason for reopening."`
+}
+
+// Run executes `books period reopen`.
+func (c *PeriodReopenCmd) Run(g *Globals) error {
+	ctx := context.Background()
+	b, target, cleanup, err := g.openBackend(ctx)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	entitySlug, err := g.requireEntity(target, "")
+	if err != nil {
+		return err
+	}
+	lock, err := b.ReopenPeriod(ctx, entitySlug, c.ID, c.Reason)
+	if err != nil {
+		return err
+	}
+	rows := [][]string{{lock.ID, lock.LockThroughDate, derefStr(lock.ReopenedAt), derefStr(lock.ReopenReason)}}
+	return emitResult(g, "period reopen", entitySlug, lock, []string{"ID", "THROUGH", "REOPENED AT", "REASON"}, rows)
+}
+
+// PeriodListCmd lists period locks.
+type PeriodListCmd struct {
+	ActiveOnly bool `name:"active-only" help:"Only show active (non-reopened) locks."`
+}
+
+// Run executes `books period list`.
+func (c *PeriodListCmd) Run(g *Globals) error {
+	ctx := context.Background()
+	b, target, cleanup, err := g.openBackend(ctx)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	entitySlug, err := g.requireEntity(target, "")
+	if err != nil {
+		return err
+	}
+	locks, err := b.ListPeriodLocks(ctx, entitySlug, c.ActiveOnly)
+	if err != nil {
+		return err
+	}
+	rows := make([][]string, 0, len(locks))
+	for _, l := range locks {
+		state := "active"
+		if l.ReopenedAt != nil {
+			state = "reopened"
+		}
+		rows = append(rows, []string{l.ID, l.LockThroughDate, string(l.Mode), state, l.Reason})
+	}
+	return emitResult(g, "period list", entitySlug, locks, []string{"ID", "THROUGH", "MODE", "STATE", "REASON"}, rows)
+}
+
+// ReportCmd runs standalone entity financial reports.
+type ReportCmd struct {
+	TrialBalance TrialBalanceCmd `cmd:"" name:"trial-balance" help:"Compute deterministic point-in-time Trial Balance."`
+	PnL          PnLCmd          `cmd:"" name:"pnl" help:"Compute Accrual or Cash Basis Profit & Loss statement."`
+	BalanceSheet BalanceSheetCmd `cmd:"" name:"balance-sheet" help:"Compute point-in-time Balance Sheet."`
+	CashFlow     CashFlowCmd     `cmd:"" name:"cash-flow" help:"Compute indirect-method Statement of Cash Flows."`
+	GL           GLCmd           `cmd:"" name:"gl" help:"Show chronological General Ledger detail with running balances."`
+	Aging        AgingCmd        `cmd:"" name:"aging" help:"Show point-in-time AR or AP Aging buckets."`
+	Report1099   Report1099Cmd   `cmd:"" name:"1099" help:"Compute tax-year-versioned 1099-NEC/MISC vendor summary."`
+	SanityCheck  SanityCheckCmd  `cmd:"" name:"sanity-check" help:"Run pre-export CPA readiness tie-out checks."`
+}
+
+// TrialBalanceCmd computes an entity Trial Balance.
+type TrialBalanceCmd struct {
+	AsOf             string `name:"as-of" help:"Cutoff date YYYY-MM-DD (defaults to today UTC)."`
+	ExcludeAdjusting bool   `name:"exclude-adjusting" help:"Exclude CPA adjusting journal entries (is_adjusting=true)."`
+}
+
+// Run executes `books report trial-balance`.
+func (c *TrialBalanceCmd) Run(g *Globals) error {
+	ctx := context.Background()
+	b, target, cleanup, err := g.openBackend(ctx)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	entitySlug, err := g.requireEntity(target, "")
+	if err != nil {
+		return err
+	}
+	rep, err := b.TrialBalance(ctx, entitySlug, c.AsOf, c.ExcludeAdjusting)
+	if err != nil {
+		return err
+	}
+	rows := make([][]string, 0, len(rep.Accounts)+1)
+	for _, r := range rep.Accounts {
+		rows = append(rows, []string{r.Code, r.Name, string(r.AccountType), fmtMoney(r.Debit), fmtMoney(r.Credit), fmtMoney(r.Net)})
+	}
+	rows = append(rows, []string{"TOTAL", "", "", fmtMoney(rep.TotalDebit), fmtMoney(rep.TotalCredit), fmt.Sprintf("balanced=%t", rep.Balanced)})
+	return emitResult(g, "report trial-balance", entitySlug, rep, []string{"CODE", "ACCOUNT", "TYPE", "DEBIT", "CREDIT", "NET"}, rows)
+}
+
+// GroupCmd runs ASC 810 multi-entity consolidated reports.
+type GroupCmd struct {
+	TrialBalance GroupTrialBalanceCmd `cmd:"" name:"trial-balance" help:"Compute 4-column ASC 810 consolidating Trial Balance."`
+}
+
+// GroupTrialBalanceCmd computes a parent + subsidiaries + eliminations consolidating TB.
+type GroupTrialBalanceCmd struct {
+	Parent    string `required:"" help:"Parent entity slug (e.g., example-holdings)."`
+	AsOf      string `name:"as-of" help:"Cutoff date YYYY-MM-DD (defaults to today UTC)."`
+	Eliminate bool   `default:"true" negatable:"" help:"Apply ASC 810 intra-group intercompany and elimination book adjustments."`
+}
+
+// Run executes `books group trial-balance`.
+func (c *GroupTrialBalanceCmd) Run(g *Globals) error {
+	ctx := context.Background()
+	b, _, cleanup, err := g.openBackend(ctx)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	rep, err := b.ConsolidatedTrialBalance(ctx, c.Parent, c.AsOf, c.Eliminate)
+	if err != nil {
+		return err
+	}
+	rows := make([][]string, 0, len(rep.Rows))
+	for _, r := range rep.Rows {
+		rows = append(rows, []string{
+			r.Code, r.Name, fmtMoney(r.Parent), fmtMoney(r.Subsidiaries), fmtMoney(r.Eliminations), fmtMoney(r.Consolidated),
+		})
+	}
+	return emitResult(g, "group trial-balance", c.Parent, rep, []string{"CODE", "ACCOUNT", "PARENT", "SUBSIDIARIES", "ELIMINATIONS", "CONSOLIDATED"}, rows)
+}
+
+// TokenCmd manages scoped RBAC API bearer tokens.
+type TokenCmd struct {
+	Create TokenCreateCmd `cmd:"" help:"Issue a scoped API bearer token (secret shown once)."`
+	List   TokenListCmd   `cmd:"" help:"List issued API tokens (metadata only)."`
+	Revoke TokenRevokeCmd `cmd:"" help:"Revoke an API token immediately."`
+}
+
+// TokenCreateCmd mints a bearer token.
+type TokenCreateCmd struct {
+	Label     string   `required:"" help:"Human-readable label for the token."`
+	Role      string   `required:"" enum:"owner,accountant,bookkeeper,agent_proposer,read_only" help:"RBAC role."`
+	Pack      string   `default:"all" enum:"all,tax-preparation,bank-sync,ar-automation,reporting-only,receipt-intake" help:"Capability pack."`
+	Entities  []string `sep:"," help:"Optional entity slug allowlist (empty = all entities)."`
+	ExpiresAt string   `name:"expires-at" help:"Optional RFC3339 UTC expiry timestamp."`
+}
+
+// Run executes `books token create`.
+func (c *TokenCreateCmd) Run(g *Globals) error {
+	ctx := context.Background()
+	b, _, cleanup, err := g.openBackend(ctx)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	var expPtr *string
+	if strings.TrimSpace(c.ExpiresAt) != "" {
+		v := strings.TrimSpace(c.ExpiresAt)
+		expPtr = &v
+	}
+	tok, err := b.IssueToken(ctx, auth.IssueTokenInput{
+		Label:       c.Label,
+		Role:        domain.Role(c.Role),
+		Pack:        auth.PackName(c.Pack),
+		EntityScope: c.Entities,
+		ExpiresAt:   expPtr,
+	})
+	if err != nil {
+		return err
+	}
+	rows := [][]string{
+		{"id", tok.ID},
+		{"label", tok.Label},
+		{"role", string(tok.Role)},
+		{"pack", string(tok.Pack)},
+		{"entities", strings.Join(tok.EntityScope, ",")},
+		{"token", tok.Secret},
+	}
+	return emitResult(g, "token create", "", tok, []string{"FIELD", "VALUE"}, rows)
+}
+
+// TokenListCmd lists token records.
+type TokenListCmd struct{}
+
+// Run executes `books token list`.
+func (c *TokenListCmd) Run(g *Globals) error {
+	ctx := context.Background()
+	b, _, cleanup, err := g.openBackend(ctx)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	list, err := b.ListTokens(ctx)
+	if err != nil {
+		return err
+	}
+	rows := make([][]string, 0, len(list))
+	for _, t := range list {
+		state := "active"
+		if t.RevokedAt != nil {
+			state = "revoked"
+		}
+		rows = append(rows, []string{t.ID, t.Label, t.Prefix + "...", string(t.Role), string(t.Pack), strings.Join(t.EntityScope, ","), state})
+	}
+	return emitResult(g, "token list", "", list, []string{"ID", "LABEL", "PREFIX", "ROLE", "PACK", "ENTITIES", "STATE"}, rows)
+}
+
+// TokenRevokeCmd revokes a token by ID.
+type TokenRevokeCmd struct {
+	ID string `arg:"" help:"Token ULID to revoke."`
+}
+
+// Run executes `books token revoke`.
+func (c *TokenRevokeCmd) Run(g *Globals) error {
+	ctx := context.Background()
+	b, _, cleanup, err := g.openBackend(ctx)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	if err := b.RevokeToken(ctx, c.ID); err != nil {
+		return err
+	}
+	res := map[string]any{"revoked": true, "id": c.ID}
+	return emitResult(g, "token revoke", "", res, []string{"ID", "REVOKED"}, [][]string{{c.ID, "true"}})
+}
+
+// VerifyCmd runs full ledger integrity verification.
+type VerifyCmd struct{}
+
+// Run executes `books verify`.
+func (c *VerifyCmd) Run(g *Globals) error {
+	ctx := context.Background()
+	b, _, cleanup, err := g.openBackend(ctx)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	rep, err := b.Verify(ctx)
+	rows := make([][]string, 0, len(rep.Checks)+1)
+	for _, chk := range rep.Checks {
+		rows = append(rows, []string{chk.Name, chk.Status, chk.Detail})
+	}
+	rows = append(rows, []string{"audit_head_hash", rep.Dialect, rep.AuditHeadHash})
+	if emitErr := emitResult(g, "verify", "", rep, []string{"CHECK", "STATUS", "DETAIL"}, rows); emitErr != nil {
+		return emitErr
+	}
+	return err
+}
+
+// AuditLogCmd prints the SHA-256 hash-chained audit trail.
+type AuditLogCmd struct {
+	Limit int `default:"50" help:"Maximum audit events to show."`
+}
+
+// Run executes `books audit-log`.
+func (c *AuditLogCmd) Run(g *Globals) error {
+	ctx := context.Background()
+	b, target, cleanup, err := g.openBackend(ctx)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	events, err := b.ListAuditLog(ctx, target.Entity, c.Limit)
+	if err != nil {
+		return err
+	}
+	rows := make([][]string, 0, len(events))
+	for _, ev := range events {
+		shortHash := ev.RowHash
+		if len(shortHash) > 12 {
+			shortHash = shortHash[:12]
+		}
+		rows = append(rows, []string{
+			strconv.FormatInt(ev.Seq, 10), ev.CreatedAt, ev.ActorID, ev.Action, ev.ResourceType, ev.ResourceID, shortHash,
+		})
+	}
+	return emitResult(g, "audit-log", target.Entity, events, []string{"SEQ", "AT", "ACTOR", "ACTION", "TYPE", "RESOURCE", "HASH"}, rows)
+}
+
+// ServeCmd starts the embedded OpenAPI 3.1 HTTP REST + Streamable HTTP MCP server.
+type ServeCmd struct {
+	Bind            string        `default:"127.0.0.1:8080" env:"BOOKS_BIND" help:"Address and port to listen on."`
+	AllowLocalOwner bool          `name:"allow-local-owner" help:"Allow unauthenticated requests as local owner (localhost dev only)."`
+	EnableScheduler bool          `name:"enable-scheduler" env:"BOOKS_ENABLE_SCHEDULER" help:"Run DB-leased background bank/payroll sync sweeps."`
+	SyncInterval    time.Duration `name:"sync-interval" default:"6h" help:"Background sync sweep interval when --enable-scheduler is set."`
+}
+
+// Run executes `books serve`.
+func (c *ServeCmd) Run(g *Globals) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	svc, _, _, cleanup, err := g.openService(ctx)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	if c.EnableScheduler {
+		sched := jobs.NewScheduler(svc, c.SyncInterval, g.Err)
+		go sched.Start(ctx)
+		_, _ = fmt.Fprintf(g.Err, "Background DB-leased scheduler enabled (interval=%s)\n", c.SyncInterval)
+	}
+
+	srv := api.New(svc, api.Options{
+		Version:         g.Build.Version,
+		AllowLocalOwner: c.AllowLocalOwner,
+	})
+	httpSrv := &http.Server{
+		Addr:              c.Bind,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, _ = fmt.Fprintf(g.Err, "OpenBooks listening on http://%s (OpenAPI: http://%s/v1/openapi.json, Docs: http://%s/v1/docs)\n", c.Bind, c.Bind, c.Bind)
+		if listenErr := httpSrv.ListenAndServe(); listenErr != nil && !errors.Is(listenErr, http.ErrServerClosed) {
+			errCh <- listenErr
+		}
+		close(errCh)
+	}()
+
+	select {
+	case <-ctx.Done():
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = httpSrv.Shutdown(shutCtx)
+		return nil
+	case listenErr := <-errCh:
+		if listenErr != nil {
+			return errfmt.New(errfmt.ExitGeneral, "server_failed", listenErr.Error(), "", listenErr)
+		}
+		return nil
+	}
+}

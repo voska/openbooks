@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: openbooks
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: openbooks
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openbooks -d openbooks"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in .env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in .env}
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - rustfs_data:/data
+
+  books:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_started
+    environment:
+      BOOKS_DB: postgres://openbooks:${POSTGRES_PASSWORD}@postgres:5432/openbooks?sslmode=disable
+      BOOKS_BIND: 0.0.0.0:8080
+      BOOKS_BLOBS: s3://openbooks-blobs
+      BOOKS_S3_BUCKET: openbooks-blobs
+      BOOKS_S3_ENDPOINT: http://rustfs:9000
+      BOOKS_S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+      BOOKS_S3_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+      BOOKS_MASTER_KEY: ${BOOKS_MASTER_KEY:?set BOOKS_MASTER_KEY (32-byte hex/base64) in .env}
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  postgres_data:
+  rustfs_data:

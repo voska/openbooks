@@ -1,0 +1,37 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - errcheck
+    - errorlint
+    - govet
+    - staticcheck
+    - unused
+    - ineffassign
+    - gosec
+    - bodyclose
+    - nilerr
+    - misspell
+    - revive
+    - wrapcheck
+  settings:
+    wrapcheck:
+      ignore-package-globs:
+        - github.com/voska/openbooks/internal/*
+    revive:
+      rules:
+        - name: blank-imports
+        - name: errorf
+        - name: import-shadowing
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [errcheck, gosec, wrapcheck]
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/voska/openbooks
