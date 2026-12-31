@@ -259,10 +259,15 @@ func (c *TokenListCmd) Run(g *Globals) error {
 		return err
 	}
 	rows := make([][]string, 0, len(list))
+	now := time.Now()
 	for _, t := range list {
 		state := "active"
 		if t.RevokedAt != nil {
 			state = "revoked"
+		} else if t.ExpiresAt != nil {
+			if expiry, err := time.Parse(time.RFC3339, *t.ExpiresAt); err == nil && now.After(expiry) {
+				state = "expired"
+			}
 		}
 		rows = append(rows, []string{t.ID, t.Label, t.Prefix + "...", string(t.Role), string(t.Pack), strings.Join(t.EntityScope, ","), state})
 	}

@@ -15,7 +15,7 @@ import {
 import { buildEntityTree } from '../components/Shell';
 import { ApiError, api } from '../lib/api';
 import { useApp, usePageHeader } from '../lib/appContext';
-import { formatDateCompact, formatTaxForm, formatTimeHHMM } from '../lib/dates';
+import { addOneDayISO, formatDateCompact, formatTaxForm, formatTimeHHMM, todayISO } from '../lib/dates';
 import settingsOptions from '../lib/settingsOptions.json';
 import type {
   Account,
@@ -74,6 +74,32 @@ function DrawerForm({ id, onSubmit, errorFallback, duplicateError, values, child
   );
 }
 
+export function tokenExpiry(day: string): string | undefined {
+  if (!day) return undefined;
+
+  // A date-time without an offset uses the browser zone, including DST changes.
+  const midnight = Date.parse(`${addOneDayISO(day)}T00:00:00`);
+  if (day.length !== 10 || !Number.isFinite(midnight)) {
+    throw new ApiError(400, 'Check the year in the expiry date.');
+  }
+  if (day < todayISO()) {
+    throw new ApiError(400, 'Choose today or a later date, or leave the expiry date blank.');
+  }
+  // The server accepts the cutoff itself and compares at nanosecond precision.
+  return new Date(midnight - 1).toISOString().replace('.999Z', '.999999999Z');
+}
+
+export function tokenState(token: Pick<TokenRecord, 'revoked_at' | 'expires_at'>) {
+  if (token.revoked_at) return 'Revoked';
+  if (token.expires_at && Date.now() > Date.parse(token.expires_at)) return 'Expired';
+  return 'Active';
+}
+
+function TokenStatus({ token }: { token: TokenRecord }) {
+  const state = tokenState(token);
+  return <span className={`tag ${state === 'Active' ? 'tag-positive' : 'tag-danger'}`}>{state}</span>;
+}
+
 export function SettingsPage() {
   const { entity: entitySlug = '', section: rawSection = 'sources' } = useParams<{
     entity: string;
@@ -120,6 +146,7 @@ export function SettingsPage() {
   const [entBasis, setEntBasis] = useState<'cash' | 'accrual'>('cash');
 
   const [addingToken, setAddingToken] = useState(false);
+  const [tokExpiry, setTokExpiry] = useState('');
   const [tokLabel, setTokLabel] = useState('');
   const [tokRole, setTokRole] = useState(settingsOptions.defaultToken.role);
   const [tokPack, setTokPack] = useState(settingsOptions.defaultToken.pack);
@@ -279,6 +306,7 @@ export function SettingsPage() {
   /** Reopening always starts from the default, never from an earlier `owner` or `all` choice. */
   const closeTokenDrawer = () => {
     setAddingToken(false);
+    setTokExpiry('');
     setTokRole(settingsOptions.defaultToken.role);
     setTokPack(settingsOptions.defaultToken.pack);
   };
@@ -289,6 +317,7 @@ export function SettingsPage() {
       label: tokLabel.trim(),
       role: tokRole,
       pack: tokPack,
+      expires_at: tokenExpiry(tokExpiry),
     });
     setNewlyIssued(issued);
     closeTokenDrawer();
@@ -673,30 +702,32 @@ export function SettingsPage() {
                     <thead>
                       <tr>
                         <th style={{ position: 'static' }}>Label</th>
+                        <th style={{ position: 'static', width: '96px' }}>State</th>
+                        <th style={{ position: 'static' }}>Expires</th>
                         <th style={{ position: 'static', width: '148px' }}>Prefix</th>
                         <th style={{ position: 'static', width: '132px' }}>Role</th>
                         <th style={{ position: 'static', width: '132px' }}>Pack</th>
-                        <th style={{ position: 'static', width: '96px' }}>State</th>
                         <th style={{ position: 'static', width: '84px' }} />
                       </tr>
                     </thead>
                     <tbody>
                       {loading ? (
-                        <tr><td colSpan={6}><span className="skel" style={{ width: '100%' }} /></td></tr>
+                        <tr><td colSpan={7}><span className="skel" style={{ width: '100%' }} /></td></tr>
                       ) : tokens.length === 0 ? (
-                        <tr><td colSpan={6} className="muted" style={{ padding: '24px 16px' }}>No API keys issued yet.</td></tr>
+                        <tr><td colSpan={7} className="muted" style={{ padding: '24px 16px' }}>No API keys issued yet.</td></tr>
                       ) : (
                         tokens.map((t) => (
                           <tr key={t.id}>
                             <td style={{ fontWeight: 500 }}>{t.label}</td>
+                            <td><TokenStatus token={t} /></td>
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              {t.expires_at
+                                ? new Date(t.expires_at).toLocaleDateString('en-US', { dateStyle: 'medium' })
+                                : 'Never'}
+                            </td>
                             <td className="mono muted">{t.prefix}…</td>
                             <td className="mono muted">{t.role}</td>
                             <td className="mono muted">{t.pack}</td>
-                            <td>
-                              <span className={`tag ${t.revoked_at ? 'tag-danger' : 'tag-positive'}`}>
-                                {t.revoked_at ? 'Revoked' : 'Active'}
-                              </span>
-                            </td>
                             <td style={{ textAlign: 'right' }}>
                               {!t.revoked_at && can('token:manage') && (
                                 <button
@@ -856,7 +887,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <DrawerForm id="obk-tok-form" onSubmit={handleIssueToken} errorFallback="Could not issue key" values={[tokLabel, tokRole, tokPack]}>
+        <DrawerForm id="obk-tok-form" onSubmit={handleIssueToken} errorFallback="Could not issue key" values={[tokLabel, tokRole, tokPack, tokExpiry]}>
           <div className="field">
             <label className="field-label">Label</label>
             <input className="input" required placeholder="claude-bookkeeper" value={tokLabel} onChange={(e) => setTokLabel(e.target.value)} />
@@ -876,6 +907,20 @@ export function SettingsPage() {
                 <option key={pack} value={pack}>{pack}</option>
               ))}
             </select>
+          </div>
+          <div className="field">
+            <label htmlFor="obk-tok-expiry" className="field-label">Expiry date (optional)</label>
+            <input
+              id="obk-tok-expiry"
+              type="date"
+              className="input date"
+              value={tokExpiry}
+              onChange={(e) => setTokExpiry(e.target.value)}
+              aria-describedby="obk-tok-expiry-help"
+            />
+            <span id="obk-tok-expiry-help" className="t-meta muted">
+              The key works through the end of this day in your time zone. Leave blank for a key that never expires.
+            </span>
           </div>
         </DrawerForm>
       </Drawer>
