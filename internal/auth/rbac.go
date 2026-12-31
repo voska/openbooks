@@ -243,6 +243,15 @@ func (a Actor) Authorize(perm Permission, entitySlug string) error {
 			nil,
 		)
 	}
+	if perm == PermTokenManage && len(a.EntityScope) > 0 {
+		return errfmt.New(
+			errfmt.ExitForbidden,
+			"forbidden_token_management_scope",
+			"entity-scoped actors cannot manage ledger-wide tokens or keys",
+			"Use an unscoped owner credential for token or key management.",
+			nil,
+		)
+	}
 	if entitySlug != "" && len(a.EntityScope) > 0 && !slices.Contains(a.EntityScope, entitySlug) {
 		return errfmt.New(
 			errfmt.ExitForbidden,

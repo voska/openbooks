@@ -226,7 +226,11 @@ button:hover{background:#1f2937}.hint{background:#f3f4f6;padding:.6rem .75rem;bo
 			return
 		}
 		if _, _, err := s.approveLoginSession(r.Context(), actor, code, domain.RoleOwner, auth.PackAll, nil); err != nil {
-			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			status := http.StatusUnprocessableEntity
+			if errfmt.CodeOf(err) == errfmt.ExitForbidden {
+				status = http.StatusForbidden
+			}
+			http.Error(w, err.Error(), status)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
