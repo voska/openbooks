@@ -8,7 +8,7 @@ export function signInError(err: unknown): string {
   if (!(err instanceof ApiError)) return 'Could not reach the OpenBooks API.';
   if (err.status !== 401) return err.detail;
   return err.detail === 'token has expired'
-    ? 'This API key has expired. Sign in with a new key.'
+    ? 'This bearer token has expired. Sign in with a new one.'
     : 'Invalid or revoked bearer token.';
 }
 

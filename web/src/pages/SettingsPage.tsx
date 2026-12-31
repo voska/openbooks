@@ -80,7 +80,7 @@ export function tokenExpiry(day: string): string | undefined {
   // A date-time without an offset uses the browser zone, including DST changes.
   const midnight = Date.parse(`${addOneDayISO(day)}T00:00:00`);
   if (day.length !== 10 || !Number.isFinite(midnight)) {
-    throw new ApiError(400, 'Choose an earlier expiry date.');
+    throw new ApiError(400, 'Check the year in the expiry date.');
   }
   if (day < todayISO()) {
     throw new ApiError(400, 'Choose today or a later date, or leave the expiry date blank.');
