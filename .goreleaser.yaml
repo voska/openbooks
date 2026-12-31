@@ -27,7 +27,6 @@ archives:
     files:
       - LICENSE
       - README.md
-      - SPEC.md
 
 checksum:
   name_template: checksums.txt

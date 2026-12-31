@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Documentation — OpenBooks</title>
+    <meta
+      name="description"
+      content="OpenBooks documentation: quickstart, CLI, OpenAPI 3.1 REST API, MCP agent integration, self-hosting, UI skinning, and QuickBooks import."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('obk_site_theme');
+          var dark =
+            saved === 'dark' ||
+            (saved !== 'light' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.setAttribute('data-theme', 'dark');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container site-nav">
+        <a href="./" class="brand-link">
+          <svg width="24" height="24" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="14" height="14" rx="4" fill="var(--accent)" />
+            <rect x="4" y="5.25" width="8" height="2" rx="1" fill="var(--on-accent)" />
+            <rect x="4" y="8.75" width="8" height="2" rx="1" fill="var(--on-accent)" />
+          </svg>
+          <span>OpenBooks</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary">
+          <a href="./docs.html" class="nav-link" aria-current="page">Docs</a>
+          <a href="https://github.com/voska/openbooks" class="nav-link">GitHub</a>
+          <button type="button" id="theme-toggle" class="theme-btn" aria-label="Switch theme">
+            <svg data-icon="moon" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14.5 10.75A5.75 5.75 0 0 1 7.25 3.5a5.75 5.75 0 1 0 7.25 7.25Z" />
+            </svg>
+            <svg data-icon="sun" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display: none" aria-hidden="true">
+              <circle cx="9" cy="9" r="3.25" />
+              <path d="M9 2.25V3.75M9 14.25V15.75M2.25 9H3.75M14.25 9H15.75M4.2 4.2L5.3 5.3M12.7 12.7L13.8 13.8M13.8 4.2L12.7 5.3M5.3 12.7L4.2 13.8" />
+            </svg>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="docs-layout">
+        <aside class="docs-sidebar" aria-label="Documentation sections">
+          <a href="#quickstart">Quickstart</a>
+          <a href="#cli">CLI</a>
+          <a href="#rest">REST API</a>
+          <a href="#agents">Agents &amp; MCP</a>
+          <a href="#self-hosting">Self-hosting</a>
+          <a href="#interface">Interface</a>
+          <a href="#quickbooks">QuickBooks import</a>
+        </aside>
+
+        <article class="docs-article">
+          <h1>Documentation</h1>
+          <p>
+            OpenBooks stores one company or an entire multi-entity group inside SQLite or
+            PostgreSQL. Every interface &mdash; browser, CLI, REST, and MCP &mdash; calls the same
+            double-entry core.
+          </p>
+
+          <section id="quickstart">
+            <h2>Quickstart</h2>
+            <p>
+              Install the static binary, create your first company folder, post a balanced entry,
+              and open the embedded web UI locally.
+            </p>
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">Local setup</span>
+                <button type="button" class="copy-btn" data-copy-target="doc-qs">Copy</button>
+              </div>
+              <pre id="doc-qs" class="code-pre">brew install voska/tap/books
+books setup --name "Northwind Advisory, LLC" --slug northwind --type smllc --dir ./northwind
+books entry post --date 2026-12-29 --desc "December legal retainer" \
+  --debit 6300:2750.00 --credit 2000:2750.00
+books serve --allow-local-owner</pre>
+            </div>
+            <p>
+              Money amounts are always integer minor units (<code>int64</code>) with explicit
+              ISO-4217 currencies and nano-scale FX rates. Run <code>books verify</code> to check
+              posted entry balances, intercompany pairs, and the SHA-256 audit hash chain.
+            </p>
+          </section>
+
+          <section id="cli">
+            <h2>CLI</h2>
+            <p>
+              Every command supports <code>--json</code>, <code>--plain</code>,
+              <code>--select</code>, and fixed exit codes (<code>0</code> ok, <code>2</code> usage,
+              <code>5</code> not found, <code>9</code> accounting invariant violation). Parseable
+              data writes to stdout; progress and hints write to stderr.
+            </p>
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">Introspection</span>
+                <button type="button" class="copy-btn" data-copy-target="doc-cli">Copy</button>
+              </div>
+              <pre id="doc-cli" class="code-pre">books schema --json
+books exit-codes --json
+books procedures show hard-rules
+books report pnl --from 2026-01-01 --to 2026-12-31 --basis cash</pre>
+            </div>
+          </section>
+
+          <section id="rest">
+            <h2>REST API</h2>
+            <p>
+              <code>books serve</code> mounts an OpenAPI 3.1 API under <code>/v1</code> and serves
+              interactive documentation at <code>/v1/docs</code> (schema at
+              <code>/v1/openapi.json</code>). All requests authenticate with scoped Bearer tokens
+              unless <code>--allow-local-owner</code> is enabled on localhost.
+            </p>
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">Preview before posting</span>
+                <button type="button" class="copy-btn" data-copy-target="doc-rest">Copy</button>
+              </div>
+              <pre id="doc-rest" class="code-pre">curl http://127.0.0.1:8080/v1/entities/northwind/entries/preview \
+  -H "Authorization: Bearer $BOOKS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"entry_date":"2026-12-29","description":"Legal retainer","lines":[
+    {"account_code":"6300","direction":"debit","amount":"2750.00"},
+    {"account_code":"2000","direction":"credit","amount":"2750.00"}]}'</pre>
+            </div>
+          </section>
+
+          <section id="agents">
+            <h2>Agents &amp; MCP</h2>
+            <p>
+              OpenBooks implements MCP <code>2026-07-28</code> over Streamable HTTP at
+              <code>/mcp</code> (and optionally <code>books mcp serve --stdio</code>). The MCP
+              surface exposes 12 read and proposal tools &mdash; none of them can post directly to
+              the ledger.
+            </p>
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">Scoped agent token</span>
+                <button type="button" class="copy-btn" data-copy-target="doc-mcp">Copy</button>
+              </div>
+              <pre id="doc-mcp" class="code-pre">books token create --label bookkeeper-agent --role agent_proposer
+claude mcp add --transport http openbooks http://127.0.0.1:8080/mcp \
+  --header "Authorization: Bearer obk_live_..."</pre>
+            </div>
+            <p>
+              Because <code>--allow-local-owner</code> and <code>--stdio</code> run as the local
+              owner, always issue an <code>agent_proposer</code> Bearer token when you want strict
+              separation between the proposer and the approver.
+            </p>
+          </section>
+
+          <section id="self-hosting">
+            <h2>Self-hosting</h2>
+            <p>
+              Use SQLite for single-machine books, or PostgreSQL 16 with S3 / RustFS blob storage
+              for multi-user servers. Bank feed credentials and vendor TINs are encrypted at rest
+              with field-level AES-256-GCM using <code>BOOKS_MASTER_KEY</code>.
+            </p>
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">Docker Compose</span>
+                <button type="button" class="copy-btn" data-copy-target="doc-docker">Copy</button>
+              </div>
+              <pre id="doc-docker" class="code-pre">cp .env.example .env
+# Set POSTGRES_PASSWORD, RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY, and BOOKS_MASTER_KEY
+docker compose up -d
+# Create the openbooks-blobs bucket in RustFS (http://127.0.0.1:9001) for receipt uploads
+docker compose exec books books entity create northwind \
+  --name "Northwind Advisory, LLC" --type smllc
+docker compose exec books books token create --label owner --role owner</pre>
+            </div>
+          </section>
+
+          <section id="interface">
+            <h2>Interface</h2>
+            <p>
+              The embedded web UI wraps its base stylesheet in <code>@layer books-base</code>, so
+              any custom stylesheet passed via <code>--ui-css</code> overrides design tokens cleanly
+              without <code>!important</code>.
+            </p>
+            <table class="flag-table" style="margin: 16px 0 24px">
+              <thead>
+                <tr>
+                  <th>Flag</th>
+                  <th>Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>--ui-css ./brand.css</td>
+                  <td>Serve a custom stylesheet at /custom.css after the base layer</td>
+                </tr>
+                <tr>
+                  <td>--ui-dir ./dist</td>
+                  <td>Serve a custom static SPA while keeping /v1/* and /mcp intact</td>
+                </tr>
+                <tr>
+                  <td>--no-ui</td>
+                  <td>Disable embedded UI; pair with --cors-origin for external apps</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+
+          <section id="quickbooks">
+            <h2>QuickBooks import</h2>
+            <p>
+              Import your Chart of Accounts, dimensions, counterparties, and historical entries from
+              a local export directory (or live via <code>--from-cli</code>). After loading,
+              OpenBooks compares its Trial Balance against QuickBooks Online and exits non-zero if
+              any account differs.
+            </p>
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">Import &amp; tie out</span>
+                <button type="button" class="copy-btn" data-copy-target="doc-qbo">Copy</button>
+              </div>
+              <pre id="doc-qbo" class="code-pre">books import qbo --dir ./qbo-export --end-date 2026-12-31</pre>
+            </div>
+          </section>
+        </article>
+      </div>
+
+      <footer class="site-footer">
+        <div class="footer-left">
+          <svg width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="14" height="14" rx="4" fill="var(--accent)" />
+            <rect x="4" y="5.25" width="8" height="2" rx="1" fill="var(--on-accent)" />
+            <rect x="4" y="8.75" width="8" height="2" rx="1" fill="var(--on-accent)" />
+          </svg>
+          <span>OpenBooks &middot; Apache-2.0</span>
+        </div>
+        <div class="footer-links">
+          <a href="./">Home</a>
+          <a href="https://github.com/voska/openbooks">GitHub</a>
+          <a href="https://github.com/voska/openbooks/releases">Releases</a>
+        </div>
+      </footer>
+    </main>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

@@ -1,82 +1,123 @@
-# OpenBooks (`books`)
+# OpenBooks
 
-Headless, self-hosted, double-entry accounting engine for humans and AI agents.
+Self-hosted double-entry accounting in a single binary, for people and AI agents.
 
-- **One static Go binary (`CGO_ENABLED=0`)** serving local single-file SQLite folders *or* hosted PostgreSQL + RustFS/S3 servers.
-- **Three equal surfaces over one core (`internal/ledger`):** OpenAPI 3.1 REST API (`/v1`), human+agent CLI (`books`), and MCP `2026-07-28` (Streamable HTTP `/mcp` + thin `--stdio`).
-- **Database-enforced accounting safety:** Integer minor units (`int64`, zero floats), nano-scale multi-currency FX (all major ISO-4217 currencies incl. 0-decimal JPY/XOF/XAF & 3-decimal dinars), immutable posted entries, `soft_close`/`hard_close` period locks, strict no-self-approval proposals, and a SHA-256 hash-chained audit trail verified identically on both SQLite and PostgreSQL.
-- **Multi-entity & ASC 810 consolidations:** Native parent/subsidiary hierarchies with automatic intra-group intercompany eliminations vs. external related-party preservation.
-- **Full business surface:** QBO Importer (`--from-cli` / `--dir` with penny-exact Trial Balance tie-out), Mercury, Stripe (gross/fee/net split), Plaid BYOK, SimpleFIN, Brex, Airwallex, OFX/QFX/QBO/CSV, Rippling/Gusto payroll sync, statement reconciliations (`$0.00` variance enforced), multi-currency personal reimbursements (`>=$2,500` IRS de minimis flagging), AR/AP subledgers with realized FX gain/loss, dual Cash & Accrual reports, tax-year-versioned 1099-NEC/MISC (`2025: $600` / `2026: $2,000 OBBBA §70433` + IRC §6050W card exclusion), amortization/rev-rec/depreciation schedules, auto-reversing unrealized FX revaluations, and one-command CPA Tax-Preparer ZIP export.
-- **Apache-2.0 open source:** Zero paywalls, zero required cloud services.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/home-dark.png">
+  <img src="docs/assets/home-light.png" alt="OpenBooks Home showing cash, profit by month, and items that need review">
+</picture>
 
-See [SPEC.md](SPEC.md) for the complete architecture specification and [skills/books/SKILL.md](skills/books/SKILL.md) for the canonical AI agent skill.
+OpenBooks runs on a local SQLite file or a PostgreSQL server. Use it from the browser, the command line, a REST API, or an MCP client.
 
-## Quick Start
+[Website](https://books.cash) · [Documentation](https://books.cash/docs.html) · [Releases](https://github.com/voska/openbooks/releases)
+
+## Quickstart
 
 ```bash
-make build
-
-# 1. Guided 1-command onboarding (creates folder, auto-provisions Keychain key,
-#    activates default profile + entity, and offers QuickBooks Online import)
-./bin/books setup
-
-# Or connect to a hosted/self-hosted OpenBooks server in one command:
-# ./bin/books login https://books.yourdomain.com
-
-# 2. Preview and post a balanced multi-currency journal entry (CAD -> USD)
-./bin/books entry post --dry-run --date 2026-12-03 --desc "Client dinner (CAD)" \
-  --debit 6510:120.00:CAD@0.7250 --credit 2200:87.00:USD
-./bin/books entry post --date 2026-12-03 --desc "Client dinner (CAD)" \
-  --debit 6510:120.00:CAD@0.7250 --credit 2200:87.00:USD
-
-# 3. Run reports, verify cryptographic audit hash chain, and export CPA ZIP packet (XLSX + PDF + CSV)
-./bin/books report trial-balance --as-of 2026-12-31
-./bin/books report pnl --from 2026-01-01 --to 2026-12-31 --basis cash
-./bin/books verify
-./bin/books export cpa-packet --year 2026 -o ./example-studio-2026-cpa.zip
-
-# 4. Optional: back up your 1Password-ready recovery code (only needed for bank tokens & TINs)
-./bin/books auth backup-key
-
-# 5. Start the unified REST (/v1) + OpenAPI 3.1 (/v1/docs) + Streamable HTTP MCP (/mcp) server
-./bin/books serve --bind 127.0.0.1:8080 --enable-scheduler
+brew install voska/tap/books
+books setup --name "Northwind Advisory, LLC" --slug northwind --type smllc --dir ./northwind
+books entry post --date 2026-12-29 --desc "December legal retainer" \
+  --debit 6300:2750.00 --credit 2000:2750.00
+books serve --allow-local-owner   # local use only; opens on http://127.0.0.1:8080
 ```
 
-## Self-Hosted Docker Stack (PostgreSQL 16 + RustFS)
+## Three ways in
+
+| Surface | Use it for | Start here |
+|---|---|---|
+| **CLI** | Scripts, imports, and daily bookkeeping | `books schema --json` |
+| **REST** | Apps, scripts, and external integrations | `/v1/docs` (OpenAPI 3.1) |
+| **MCP** | Agents that inspect books and draft entries | `/mcp` (MCP `2026-07-28`) |
+
+### Connect an agent
+
+The MCP server exposes 12 tools, and none of them posts directly to the ledger. An agent reads reports, previews an entry, and submits a proposal. Approval must come from a different identity.
+
+```bash
+books token create --label bookkeeper-agent --role agent_proposer
+books serve --allow-local-owner
+claude mcp add --transport http openbooks http://127.0.0.1:8080/mcp \
+  --header "Authorization: Bearer obk_live_..."
+```
+
+> `--allow-local-owner` is for your own machine only. An agent with shell access or a `--stdio` connection acts as the local owner, so issue a scoped `agent_proposer` token to keep roles separate.
+
+## What the ledger enforces
+
+| Rule | Enforced by |
+|---|---|
+| Debits equal credits | Database trigger |
+| Posted entries cannot be edited or deleted | Database trigger |
+| Closed periods reject new entries* | Database trigger |
+| Audit log rows are append-only | Database trigger |
+| Nobody approves their own proposal | Service layer |
+| Foreign currency entries require an explicit FX rate | Service layer |
+| Bank reconciliations finalize at zero variance | Service layer |
+
+*\*A `soft_close` lock still accepts adjusting journal entries (`--adjusting`).*
+
+All money values are stored as integer minor units (`int64`), never floating-point numbers. Run `books verify` at any time to check the SHA-256 audit hash chain, posted entry balances, and intercompany pairs.
+
+## Interface
+
+OpenBooks embeds its web UI inside the Go binary, or lets you override it without forking:
+
+| Flag | Result |
+|---|---|
+| `--ui-css ./brand.css` | Override `@layer books-base` CSS tokens live via `/custom.css` |
+| `--ui-dir ./dist` | Serve your own static frontend while keeping `/v1/*` and `/mcp` intact |
+| `--no-ui` | Run headless API and MCP only (pair with `--cors-origin`) |
+
+## Deploy
+
+### Docker Compose (PostgreSQL 16 + RustFS)
 
 ```bash
 cp .env.example .env
-# Populate POSTGRES_PASSWORD, RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY, and BOOKS_MASTER_KEY
+# Set POSTGRES_PASSWORD, RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY, and BOOKS_MASTER_KEY
 docker compose up -d
+# Create the openbooks-blobs bucket in RustFS (http://127.0.0.1:9001) for receipt uploads
+
+# Create your first company and issue an owner token for the browser UI
+docker compose exec books books entity create northwind --name "Northwind Advisory, LLC" --type smllc
+docker compose exec books books token create --label owner --role owner
 ```
 
-## Kubernetes & Helm Chart (Multi-Entity Deployment)
+### Kubernetes (Helm)
 
-A production-hardened Helm chart lives in [charts/openbooks](charts/openbooks/) (published to `oci://ghcr.io/voska/charts/openbooks` on release tags) with support for CloudNativePG PostgreSQL, RustFS/S3 or PVC blob storage, Gateway API `HTTPRoute` (with custom annotations) or `Ingress`, `NetworkPolicy`, and `--enable-scheduler`:
+A Helm chart lives in [charts/openbooks](charts/openbooks/) and publishes to `oci://ghcr.io/voska/charts/openbooks` on release tags:
 
 ```bash
-helm upgrade --install openbooks ./charts/openbooks \
+helm upgrade --install openbooks oci://ghcr.io/voska/charts/openbooks \
   -n openbooks --create-namespace \
-  -f ./deploy/k8s/example.values.yaml
+  -f ./values.yaml
 ```
 
-## Agent Introspection & Canonical Skill
+## Import from QuickBooks
 
 ```bash
-./bin/books schema --json              # Full CLI command & flag schema
-./bin/books exit-codes --json          # Fixed semantic exit codes (0..10)
-./bin/books procedures show hard-rules # Embedded accounting guardrails
-./bin/books auth status --json         # Active target, profile, and RBAC scope
-./bin/books mcp serve --stdio          # Optional thin stdio MCP server for local desktop apps
+books import qbo --dir ./qbo-export
 ```
 
-Install the canonical agent skill from `skills/books/`.
+The importer loads your Chart of Accounts, dimensions, counterparties, and historical entries, then compares OpenBooks' Trial Balance against QuickBooks Online. If any account differs, the command exits non-zero and prints the exact variances.
+
+## What it covers (and doesn't)
+
+- **Ledger:** multiple companies, multi-currency FX, period locks, reversals, ASC 810 consolidations
+- **Subledgers:** invoices, bills, payments, reimbursements, receipt vault, amortization schedules
+- **Feeds:** Mercury, Stripe, Plaid, SimpleFIN, Brex, Airwallex, OFX/QFX/QBO, CSV
+- **Year end:** cash and accrual P&L, Balance Sheet, Trial Balance, Cash Flow, 1099 summary, CPA ZIP packet
+
+**Not included:** running payroll, filing tax returns, calculating sales tax, or tracking inventory.
 
 ## Development
 
 ```bash
-make ci        # fmt-check + golangci-lint + go test -race (SQLite & PostgreSQL) + CGO_ENABLED=0 build
+make ci              # fmt-check + golangci-lint + go test -race (SQLite & PostgreSQL) + build
+make build-web build # build embedded Web UI and static bin/books
 ```
+
+Install the canonical agent skill from [skills/books/](skills/books/).
 
 ## License
 

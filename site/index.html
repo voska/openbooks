@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenBooks — Self-hosted accounting that has to balance</title>
+    <meta
+      name="description"
+      content="OpenBooks is a self-hosted double-entry ledger in a single binary for humans and AI agents. SQLite or PostgreSQL, CLI, REST, MCP, and an embedded web UI."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('obk_site_theme');
+          var dark =
+            saved === 'dark' ||
+            (saved !== 'light' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.setAttribute('data-theme', 'dark');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container site-nav">
+        <a href="./" class="brand-link">
+          <svg width="24" height="24" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="14" height="14" rx="4" fill="var(--accent)" />
+            <rect x="4" y="5.25" width="8" height="2" rx="1" fill="var(--on-accent)" />
+            <rect x="4" y="8.75" width="8" height="2" rx="1" fill="var(--on-accent)" />
+          </svg>
+          <span>OpenBooks</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary">
+          <a href="./docs.html" class="nav-link">Docs</a>
+          <a href="https://github.com/voska/openbooks" class="nav-link">GitHub</a>
+          <button type="button" id="theme-toggle" class="theme-btn" aria-label="Switch theme">
+            <svg data-icon="moon" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14.5 10.75A5.75 5.75 0 0 1 7.25 3.5a5.75 5.75 0 1 0 7.25 7.25Z" />
+            </svg>
+            <svg data-icon="sun" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display: none" aria-hidden="true">
+              <circle cx="9" cy="9" r="3.25" />
+              <path d="M9 2.25V3.75M9 14.25V15.75M2.25 9H3.75M14.25 9H15.75M4.2 4.2L5.3 5.3M12.7 12.7L13.8 13.8M13.8 4.2L12.7 5.3M5.3 12.7L4.2 13.8" />
+            </svg>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- 1. Hero -->
+      <section class="section-hero" aria-labelledby="hero-heading">
+        <h1 id="hero-heading" class="t-display">Self-hosted accounting that has to balance.</h1>
+        <p class="t-body hero-sub">
+          OpenBooks is a double-entry ledger in a single binary. Keep the books yourself or let an
+          agent draft the entries. The database rejects anything that doesn&rsquo;t balance, and a
+          proposal posts only after someone else approves it.
+        </p>
+
+        <div class="hero-actions">
+          <div class="install-pill">
+            <code id="hero-install-cmd">brew install voska/tap/books</code>
+            <button type="button" class="copy-btn" data-copy-target="hero-install-cmd">Copy</button>
+          </div>
+          <a href="./docs.html" class="hero-docs-link">Read the docs &rarr;</a>
+        </div>
+
+        <p class="t-small hero-meta">Apache-2.0. Runs on SQLite or PostgreSQL.</p>
+
+        <div class="shot-frame">
+          <picture>
+            <source
+              media="(max-width: 640px)"
+              srcset="./shots/home-mobile-light.webp"
+              data-light="./shots/home-mobile-light.webp"
+              data-dark="./shots/home-mobile-dark.webp"
+            />
+            <img
+              src="./shots/home-light.webp"
+              data-light="./shots/home-light.webp"
+              data-dark="./shots/home-dark.webp"
+              alt="OpenBooks Home showing cash, receivables, payables, monthly profit bars with closed and open months, and items waiting on review"
+              width="1440"
+              height="800"
+              fetchpriority="high"
+            />
+          </picture>
+        </div>
+      </section>
+
+      <!-- 2. Interactive Centerpiece: Try to break it -->
+      <section class="section" aria-labelledby="break-heading">
+        <div class="prose">
+          <h2 id="break-heading" class="t-h2">Try to break it.</h2>
+          <p class="t-body" style="margin-top: 12px">
+            Change either amount, then post the entry.
+          </p>
+        </div>
+
+        <div class="break-grid">
+          <div class="entry-card">
+            <div>
+              <div class="entry-card-head">
+                <span class="entry-card-title">December legal retainer</span>
+                <span class="t-small mono muted">2026-12-29 &middot; USD</span>
+              </div>
+
+              <div class="entry-table-wrap">
+                <table class="entry-table">
+                  <thead>
+                    <tr>
+                      <th>Account</th>
+                      <th class="col-num">Debit</th>
+                      <th class="col-num">Credit</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr class="entry-line-row">
+                      <td class="entry-acct-cell">
+                        <span class="entry-acct-code">6300</span>
+                        <span class="entry-acct-name">Legal &amp; Professional Fees</span>
+                      </td>
+                      <td class="col-num entry-active-cell" data-side="Debit">
+                        <label class="sr-only" for="demo-debit">Debit amount for 6300 Legal and Professional Fees</label>
+                        <span class="entry-mobile-side" aria-hidden="true">Debit</span>
+                        <span id="demo-debit-wrap" class="entry-input-wrap">
+                          <span class="entry-currency" aria-hidden="true">$</span>
+                          <input
+                            id="demo-debit"
+                            class="entry-amount-input"
+                            type="text"
+                            inputmode="decimal"
+                            value="2750.00"
+                            autocomplete="off"
+                          />
+                        </span>
+                      </td>
+                      <td class="col-num muted entry-empty-cell">&ndash;</td>
+                    </tr>
+                    <tr class="entry-line-row">
+                      <td class="entry-acct-cell">
+                        <span class="entry-acct-code">2000</span>
+                        <span class="entry-acct-name">Accounts Payable</span>
+                      </td>
+                      <td class="col-num muted entry-empty-cell">&ndash;</td>
+                      <td class="col-num entry-active-cell" data-side="Credit">
+                        <label class="sr-only" for="demo-credit">Credit amount for 2000 Accounts Payable</label>
+                        <span class="entry-mobile-side" aria-hidden="true">Credit</span>
+                        <span id="demo-credit-wrap" class="entry-input-wrap">
+                          <span class="entry-currency" aria-hidden="true">$</span>
+                          <input
+                            id="demo-credit"
+                            class="entry-amount-input"
+                            type="text"
+                            inputmode="decimal"
+                            value="2750.00"
+                            autocomplete="off"
+                          />
+                        </span>
+                      </td>
+                    </tr>
+                    <tr id="demo-total-row" class="entry-total-row" data-balanced="true">
+                      <td class="entry-status-cell">
+                        <span id="demo-tie-status" class="tie-status" data-state="balanced">
+                          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                            <rect x="2.5" y="4.75" width="11" height="2.25" rx="1.125" />
+                            <rect class="tie-lower-bar" x="2.5" y="9" width="11" height="2.25" rx="1.125" />
+                          </svg>
+                          <span id="demo-tie-text">Balanced</span>
+                        </span>
+                      </td>
+                      <td class="col-num num entry-total-cell" data-total-label="Dr">
+                        <span id="demo-total-debit">$2,750.00</span>
+                      </td>
+                      <td class="col-num num entry-total-cell" data-total-label="Cr">
+                        <span id="demo-total-credit">$2,750.00</span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="entry-card-foot">
+              <button type="button" id="demo-action-btn" class="btn-primary">
+                Post entry
+              </button>
+              <button type="button" id="demo-reset-btn" class="btn-text" hidden>Reset entry</button>
+            </div>
+          </div>
+
+          <div class="code-panel demo-terminal">
+            <div class="code-head">
+              <span class="code-label">books</span>
+            </div>
+            <pre id="demo-terminal-pre" class="code-pre">$ books entry post \
+  --date 2026-12-29 \
+  --desc "December legal retainer" \
+  --debit 6300:2750.00 \
+  --credit 2000:2750.00
+
+<span class="code-comment"># Ready to post — debits equal credits</span></pre>
+          </div>
+        </div>
+
+        <div id="demo-aria-live" class="sr-only" aria-live="polite"></div>
+        <p class="t-small demo-caption">
+          This demo runs in your browser. The messages come from OpenBooks.
+        </p>
+      </section>
+
+      <!-- 3. Agents propose. You approve. -->
+      <section class="section" aria-labelledby="agents-heading">
+        <div class="prose">
+          <h2 id="agents-heading" class="t-h2">Agents propose. You approve.</h2>
+          <p class="t-body" style="margin-top: 16px">
+            The MCP server has twelve tools, and none of them posts to the ledger. An agent can read
+            reports, preview an entry and propose it. Approval has to come from a different
+            identity.
+          </p>
+        </div>
+
+        <div class="code-panel" style="margin-top: 32px; max-width: 780px">
+          <div class="code-head">
+            <span class="code-label">Connect an MCP client</span>
+            <button type="button" class="copy-btn" data-copy-target="agents-cmd">Copy</button>
+          </div>
+          <pre id="agents-cmd" class="code-pre">books token create --label bookkeeper-agent --role agent_proposer
+books serve --allow-local-owner
+claude mcp add --transport http openbooks http://127.0.0.1:8080/mcp \
+  --header "Authorization: Bearer obk_live_..."</pre>
+        </div>
+
+        <p class="t-small prose" style="margin-top: 16px">
+          <code class="mono">--allow-local-owner</code> is for your own machine only. An agent with
+          shell access or a <code class="mono">--stdio</code> connection acts as you, so use a
+          scoped token to keep the roles separate.
+        </p>
+
+        <div class="shot-frame">
+          <picture>
+            <source
+              media="(max-width: 640px)"
+              srcset="./shots/proposals-mobile-light.webp"
+              data-light="./shots/proposals-mobile-light.webp"
+              data-dark="./shots/proposals-mobile-dark.webp"
+            />
+            <img
+              src="./shots/proposals-light.webp"
+              data-light="./shots/proposals-light.webp"
+              data-dark="./shots/proposals-dark.webp"
+              alt="OpenBooks Agent proposals screen showing a pending $2,750.00 entry proposed by bookkeeper-agent with Reject and Approve and post controls"
+              width="1440"
+              height="610"
+              loading="lazy"
+              decoding="async"
+            />
+          </picture>
+        </div>
+      </section>
+
+      <!-- 4. One ledger, three ways in. -->
+      <section class="section" aria-labelledby="surfaces-heading">
+        <div class="prose">
+          <h2 id="surfaces-heading" class="t-h2">One ledger, three ways in.</h2>
+          <p class="t-body" style="margin-top: 16px">
+            The same proposal from a shell, an HTTP client or an agent. Permissions and accounting
+            rules are the same for all three.
+          </p>
+        </div>
+
+        <div data-tabs style="max-width: 820px">
+          <div class="tab-bar" role="tablist" aria-label="Choose transport">
+            <button type="button" class="tab-btn" role="tab" id="tab-cli" aria-controls="panel-cli" aria-selected="true">
+              CLI
+            </button>
+            <button type="button" class="tab-btn" role="tab" id="tab-rest" aria-controls="panel-rest" aria-selected="false" tabindex="-1">
+              REST
+            </button>
+            <button type="button" class="tab-btn" role="tab" id="tab-mcp" aria-controls="panel-mcp" aria-selected="false" tabindex="-1">
+              MCP
+            </button>
+          </div>
+
+          <div id="panel-cli" class="tab-panel" role="tabpanel" aria-labelledby="tab-cli">
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">books proposal create</span>
+                <button type="button" class="copy-btn" data-copy-target="code-cli">Copy</button>
+              </div>
+              <pre id="code-cli" class="code-pre">books proposal create --date 2026-12-29 \
+  --desc "December legal retainer" \
+  --debit 6300:2750.00 \
+  --credit 2000:2750.00</pre>
+            </div>
+          </div>
+
+          <div id="panel-rest" class="tab-panel" role="tabpanel" aria-labelledby="tab-rest" hidden>
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">POST /v1/entities/northwind/proposals</span>
+                <button type="button" class="copy-btn" data-copy-target="code-rest">Copy</button>
+              </div>
+              <pre id="code-rest" class="code-pre">curl http://127.0.0.1:8080/v1/entities/northwind/proposals \
+  -H "Authorization: Bearer $BOOKS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "entry_date": "2026-12-29",
+    "description": "December legal retainer",
+    "lines": [
+      {"account_code": "6300", "direction": "debit",  "amount": "2750.00"},
+      {"account_code": "2000", "direction": "credit", "amount": "2750.00"}
+    ]
+  }'</pre>
+            </div>
+          </div>
+
+          <div id="panel-mcp" class="tab-panel" role="tabpanel" aria-labelledby="tab-mcp" hidden>
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">POST /mcp · propose_journal_entry</span>
+                <button type="button" class="copy-btn" data-copy-target="code-mcp">Copy</button>
+              </div>
+              <pre id="code-mcp" class="code-pre">{
+  "name": "propose_journal_entry",
+  "arguments": {
+    "entity": "northwind",
+    "entry": {
+      "entry_date": "2026-12-29",
+      "description": "December legal retainer",
+      "lines": [
+        {"account_code": "6300", "direction": "debit",  "amount": "2750.00"},
+        {"account_code": "2000", "direction": "credit", "amount": "2750.00"}
+      ]
+    }
+  }
+}</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. What it covers. -->
+      <section class="section" aria-labelledby="covers-heading">
+        <div class="prose">
+          <h2 id="covers-heading" class="t-h2">What it covers.</h2>
+        </div>
+
+        <div class="coverage-grid">
+          <div class="coverage-item">
+            <strong>Ledger</strong>
+            <span class="t-body">Multiple companies, currencies, period locks, reversals, consolidation</span>
+          </div>
+          <div class="coverage-item">
+            <strong>Money in and out</strong>
+            <span class="t-body">Invoices, bills, payments, reimbursements, receipts</span>
+          </div>
+          <div class="coverage-item">
+            <strong>Banks</strong>
+            <span class="t-body">Mercury, Stripe, Plaid, SimpleFIN, Brex, Airwallex, OFX, CSV</span>
+          </div>
+          <div class="coverage-item">
+            <strong>Year end</strong>
+            <span class="t-body">Cash and accrual reports, 1099 summary, depreciation, CPA packet</span>
+          </div>
+        </div>
+
+        <p class="t-body coverage-note">
+          <strong>Not included:</strong> running payroll, filing taxes, calculating sales tax, or
+          tracking inventory.
+        </p>
+
+        <div class="shot-frame shot-pnl">
+          <picture>
+            <source
+              media="(max-width: 640px)"
+              srcset="./shots/pnl-mobile-light.webp"
+              data-light="./shots/pnl-mobile-light.webp"
+              data-dark="./shots/pnl-mobile-dark.webp"
+            />
+            <img
+              src="./shots/pnl-light.webp"
+              data-light="./shots/pnl-light.webp"
+              data-dark="./shots/pnl-dark.webp"
+              alt="OpenBooks Profit and Loss statement for Northwind Advisory showing $368,400.00 revenue, $84,045.03 COGS, $73,357.79 operating expenses, and $210,997.18 net income"
+              width="912"
+              height="687"
+              loading="lazy"
+              decoding="async"
+            />
+          </picture>
+        </div>
+      </section>
+
+      <!-- 6. Leaving QuickBooks -->
+      <section class="section" aria-labelledby="qbo-heading">
+        <div class="prose">
+          <h2 id="qbo-heading" class="t-h2">Bring your QuickBooks history.</h2>
+          <p class="t-body" style="margin-top: 16px">
+            The importer compares its trial balance with QuickBooks. If they differ, it exits with
+            an error and lists the accounts that are off.
+          </p>
+
+          <div class="code-panel" style="margin-top: 24px">
+            <div class="code-head">
+              <span class="code-label">books import qbo · example output</span>
+              <button type="button" class="copy-btn" data-copy-target="qbo-cmd">Copy</button>
+            </div>
+            <pre id="qbo-cmd" class="code-pre">books import qbo --dir ./qbo-export</pre>
+            <pre class="code-pre code-out" style="border-top: 1px solid var(--border)">METRIC                   VALUE
+accounts_imported        42
+accounts_skipped         3
+dimensions_created       2
+counterparties_imported  19
+entries_imported         318
+entries_replayed         0
+skipped_zero_or_empty    4
+tie_out_checked          true
+<span class="code-proof">tie_out_matched          true</span></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. Change the interface -->
+      <section class="section" aria-labelledby="skin-heading">
+        <div class="prose">
+          <h2 id="skin-heading" class="t-h2">Use our interface, restyle it, or bring your own.</h2>
+        </div>
+
+        <div class="skin-grid">
+          <div class="skin-left">
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">brand.css</span>
+                <button type="button" class="copy-btn" data-copy-target="brand-css-code">Copy</button>
+              </div>
+              <pre id="brand-css-code" class="code-pre">:root {
+  --accent: #7A3E12;
+  --accent-hover: #5F2F0C;
+  --accent-wash: #F7EBE1;
+  --selected: #F2DFCF;
+}
+[data-theme='dark'] {
+  --accent: #E3A777;
+  --accent-hover: #EDBE98;
+  --accent-wash: #3A2413;
+  --selected: #432814;
+  --on-accent: #2A1405;
+}</pre>
+            </div>
+
+            <table class="flag-table">
+              <thead>
+                <tr>
+                  <th>Flag</th>
+                  <th>Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>--ui-css ./brand.css</td>
+                  <td>Restyle the built-in interface</td>
+                </tr>
+                <tr>
+                  <td>--ui-dir ./dist</td>
+                  <td>Serve your own</td>
+                </tr>
+                <tr>
+                  <td>--no-ui</td>
+                  <td>API and MCP only</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="shot-frame">
+            <picture>
+              <source
+                media="(max-width: 640px)"
+                srcset="./shots/home-reskin-mobile-light.webp"
+                data-light="./shots/home-reskin-mobile-light.webp"
+                data-dark="./shots/home-reskin-mobile-dark.webp"
+              />
+              <img
+                src="./shots/home-reskin-light.webp"
+                data-light="./shots/home-reskin-light.webp"
+                data-dark="./shots/home-reskin-dark.webp"
+                alt="OpenBooks Home restyled in espresso brown using brand.css passed to --ui-css"
+                width="1440"
+                height="800"
+                loading="lazy"
+                decoding="async"
+              />
+            </picture>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. Run it -->
+      <section class="section" aria-labelledby="run-heading">
+        <div class="prose">
+          <h2 id="run-heading" class="t-h2">Run it.</h2>
+        </div>
+
+        <div data-tabs style="max-width: 820px">
+          <div class="tab-bar" role="tablist" aria-label="Install method">
+            <button type="button" class="tab-btn" role="tab" id="tab-brew" aria-controls="panel-brew" aria-selected="true">
+              Homebrew
+            </button>
+            <button type="button" class="tab-btn" role="tab" id="tab-source" aria-controls="panel-source" aria-selected="false" tabindex="-1">
+              Source
+            </button>
+            <button type="button" class="tab-btn" role="tab" id="tab-docker" aria-controls="panel-docker" aria-selected="false" tabindex="-1">
+              Docker
+            </button>
+            <button type="button" class="tab-btn" role="tab" id="tab-helm" aria-controls="panel-helm" aria-selected="false" tabindex="-1">
+              Helm
+            </button>
+          </div>
+
+          <div id="panel-brew" class="tab-panel" role="tabpanel" aria-labelledby="tab-brew">
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">macOS &amp; Linux</span>
+                <button type="button" class="copy-btn" data-copy-target="run-brew">Copy</button>
+              </div>
+              <pre id="run-brew" class="code-pre">brew install voska/tap/books
+books setup --name "Northwind Advisory, LLC" --slug northwind --type smllc --dir ./northwind
+books serve --allow-local-owner</pre>
+            </div>
+          </div>
+
+          <div id="panel-source" class="tab-panel" role="tabpanel" aria-labelledby="tab-source" hidden>
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">Build from source (Go + Node/pnpm)</span>
+                <button type="button" class="copy-btn" data-copy-target="run-source">Copy</button>
+              </div>
+              <pre id="run-source" class="code-pre">git clone https://github.com/voska/openbooks.git
+cd openbooks &amp;&amp; make build-web build
+./bin/books setup --name "Northwind Advisory, LLC" --slug northwind --type smllc --dir ./northwind
+./bin/books serve --allow-local-owner</pre>
+            </div>
+          </div>
+
+          <div id="panel-docker" class="tab-panel" role="tabpanel" aria-labelledby="tab-docker" hidden>
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">Docker Compose (PostgreSQL 16 + RustFS)</span>
+                <button type="button" class="copy-btn" data-copy-target="run-docker">Copy</button>
+              </div>
+              <pre id="run-docker" class="code-pre">cp .env.example .env
+# Set POSTGRES_PASSWORD, RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY, and BOOKS_MASTER_KEY
+docker compose up -d
+# Create the openbooks-blobs bucket in RustFS (http://127.0.0.1:9001) for receipt uploads
+docker compose exec books books entity create northwind \
+  --name "Northwind Advisory, LLC" --type smllc
+docker compose exec books books token create --label owner --role owner</pre>
+            </div>
+          </div>
+
+          <div id="panel-helm" class="tab-panel" role="tabpanel" aria-labelledby="tab-helm" hidden>
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">Kubernetes</span>
+                <button type="button" class="copy-btn" data-copy-target="run-helm">Copy</button>
+              </div>
+              <pre id="run-helm" class="code-pre">helm upgrade --install openbooks oci://ghcr.io/voska/charts/openbooks \
+  -n openbooks --create-namespace \
+  -f ./values.yaml</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 9. Footer -->
+      <footer class="site-footer">
+        <div class="footer-left">
+          <svg width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="14" height="14" rx="4" fill="var(--accent)" />
+            <rect x="4" y="5.25" width="8" height="2" rx="1" fill="var(--on-accent)" />
+            <rect x="4" y="8.75" width="8" height="2" rx="1" fill="var(--on-accent)" />
+          </svg>
+          <span>OpenBooks &middot; Apache-2.0</span>
+        </div>
+        <div class="footer-links">
+          <a href="./docs.html">Docs</a>
+          <a href="https://github.com/voska/openbooks">GitHub</a>
+          <a href="https://github.com/voska/openbooks/releases">Releases</a>
+        </div>
+      </footer>
+    </main>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
