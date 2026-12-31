@@ -81,6 +81,45 @@ func doJSON(t *testing.T, ts *httptest.Server, method, path, token string, heade
 	return resp.StatusCode, raw
 }
 
+func TestBrowserLoginHeaders(t *testing.T) {
+	ts, _, ownerToken := setupTestServer(t)
+	status, raw := doJSON(t, ts, http.MethodPost, "/v1/auth/login-sessions", "", nil, struct{}{})
+	var session struct {
+		Code string `json:"user_code"`
+	}
+	if status != http.StatusCreated || json.Unmarshal(raw, &session) != nil || session.Code == "" {
+		t.Fatalf("create login session failed (HTTP %d)", status)
+	}
+
+	check := func(resp *http.Response) {
+		t.Helper()
+		path := resp.Request.URL.Path
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s got %d want 200", path, resp.StatusCode)
+		}
+		const policy = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+		if got := resp.Header.Get("Content-Security-Policy"); got != policy {
+			t.Errorf("%s Content-Security-Policy = %q, want %q", path, got, policy)
+		}
+		if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s X-Content-Type-Options = %q, want nosniff", path, got)
+		}
+	}
+	resp, err := ts.Client().Get(ts.URL + "/login?code=" + session.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	check(resp)
+
+	resp, err = ts.Client().PostForm(ts.URL+"/login/approve", url.Values{"code": {session.Code}, "token": {ownerToken}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	check(resp)
+}
+
 func TestScopedOwnerCannotManageTokensOrApproveLogin(t *testing.T) {
 	ts, _, ownerToken := setupTestServer(t)
 	input := auth.IssueTokenInput{
