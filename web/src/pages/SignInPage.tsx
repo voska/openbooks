@@ -4,6 +4,14 @@ import { BrandMark } from '../components/Icons';
 import { ApiError } from '../lib/api';
 import { useApp } from '../lib/appContext';
 
+export function signInError(err: unknown): string {
+  if (!(err instanceof ApiError)) return 'Could not reach the OpenBooks API.';
+  if (err.status !== 401) return err.detail;
+  return err.detail === 'token has expired'
+    ? 'This API key has expired. Sign in with a new key.'
+    : 'Invalid or revoked bearer token.';
+}
+
 export function SignInPage() {
   const { signIn } = useApp();
   const navigate = useNavigate();
@@ -27,11 +35,7 @@ export function SignInPage() {
       await signIn(token, remember);
       navigate(from, { replace: true });
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        setError('Invalid or revoked bearer token.');
-      } else {
-        setError(err instanceof ApiError ? err.detail : 'Could not reach the OpenBooks API.');
-      }
+      setError(signInError(err));
     } finally {
       setBusy(false);
     }

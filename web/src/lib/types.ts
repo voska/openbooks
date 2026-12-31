@@ -730,6 +730,7 @@ export interface IssueTokenInput {
   role: string;
   pack?: string;
   entity_scope?: string[];
+  expires_at?: string;
 }
 
 export interface ExpenseClaimLine {
