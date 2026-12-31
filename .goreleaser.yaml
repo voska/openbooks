@@ -42,8 +42,8 @@ changelog:
 brews:
   - name: books
     directory: Formula
-    homepage: "https://github.com/voska/openbooks"
-    description: "Headless, self-hosted double-entry accounting CLI & API for humans and AI agents"
+    homepage: "https://books.cash"
+    description: "Self-hosted double-entry accounting in a single binary, for people and AI agents"
     license: "Apache-2.0"
     repository:
       owner: voska
@@ -59,8 +59,8 @@ brews:
 
 scoops:
   - name: books
-    homepage: "https://github.com/voska/openbooks"
-    description: "Headless, self-hosted double-entry accounting CLI & API for humans and AI agents"
+    homepage: "https://books.cash"
+    description: "Self-hosted double-entry accounting in a single binary, for people and AI agents"
     license: "Apache-2.0"
     repository:
       owner: voska
@@ -69,9 +69,9 @@ scoops:
 
 nfpms:
   - package_name: openbooks
-    homepage: "https://github.com/voska/openbooks"
+    homepage: "https://books.cash"
     maintainer: "voska <hello@voska.dev>"
-    description: "Headless, self-hosted double-entry accounting CLI & API for humans and AI agents"
+    description: "Self-hosted double-entry accounting in a single binary, for people and AI agents"
     license: "Apache-2.0"
     formats:
       - deb
