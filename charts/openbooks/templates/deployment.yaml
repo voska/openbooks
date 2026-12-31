@@ -51,6 +51,21 @@ spec:
             {{- if .Values.server.allowLocalOwner }}
             - --allow-local-owner
             {{- end }}
+            {{- if .Values.server.noUI }}
+            - --no-ui
+            {{- end }}
+            {{- if .Values.server.uiDir }}
+            - --ui-dir
+            - {{ .Values.server.uiDir | quote }}
+            {{- end }}
+            {{- if .Values.server.uiCSS }}
+            - --ui-css
+            - {{ .Values.server.uiCSS | quote }}
+            {{- end }}
+            {{- range .Values.server.corsOrigins }}
+            - --cors-origin
+            - {{ . | quote }}
+            {{- end }}
           env:
             - name: BOOKS_KEYRING_BACKEND
               value: "file"

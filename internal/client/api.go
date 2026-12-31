@@ -325,6 +325,9 @@ func (c *Client) SanityCheck(ctx context.Context, entitySlug string, year int) (
 func (c *Client) Verify(ctx context.Context) (ledger.VerifyReport, error) {
 	var out ledger.VerifyReport
 	err := c.DoJSON(ctx, http.MethodGet, "/v1/verify", nil, nil, &out)
+	if err == nil && !out.Healthy {
+		return out, errfmt.New(errfmt.ExitInvariantViolation, "verify_failed", "ledger integrity check failed", "Inspect verify checks for failing invariant.", nil)
+	}
 	return out, err
 }
 

@@ -140,6 +140,25 @@ func (s *Server) registerSubledgerRoutes() {
 		return resp, nil
 	})
 
+	type getDocReq struct {
+		Entity string `path:"entity"`
+		ID     string `path:"id"`
+	}
+	huma.Register(s.humaAPI, huma.Operation{
+		OperationID: "get-document",
+		Method:      http.MethodGet,
+		Path:        "/v1/entities/{entity}/documents/{id}",
+		Summary:     "Get a commercial AR/AP document including its line items",
+		Tags:        []string{"Subledger"},
+		Security:    bearerSecurity,
+	}, func(ctx context.Context, in *getDocReq) (*struct{ Body ledger.Document }, error) {
+		doc, err := s.svc.GetDocument(ctx, actorFromCtx(ctx), in.Entity, in.ID)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &struct{ Body ledger.Document }{Body: doc}, nil
+	})
+
 	type docActionReq struct {
 		Entity string `path:"entity"`
 		ID     string `path:"id"`
@@ -232,6 +251,21 @@ func (s *Server) registerFinancialReportRoutes() {
 			return nil, mapError(err)
 		}
 		return &struct{ Body ledger.ProfitAndLossReport }{Body: rep}, nil
+	})
+
+	huma.Register(s.humaAPI, huma.Operation{
+		OperationID: "profit-and-loss-monthly",
+		Method:      http.MethodGet,
+		Path:        "/v1/entities/{entity}/reports/pnl/monthly",
+		Summary:     "Compute monthly Accrual or Cash Basis Revenue, Expenses, and Net Income with period-close indicators",
+		Tags:        []string{"Reports"},
+		Security:    bearerSecurity,
+	}, func(ctx context.Context, in *pnlReq) (*struct{ Body ledger.MonthlyProfitReport }, error) {
+		rep, err := s.svc.MonthlyProfitAndLoss(ctx, actorFromCtx(ctx), in.Entity, in.From, in.To, in.Basis, in.ExcludeAdjusting)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &struct{ Body ledger.MonthlyProfitReport }{Body: rep}, nil
 	})
 
 	type bsReq struct {

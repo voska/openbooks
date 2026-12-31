@@ -8,7 +8,13 @@ GOFUMPT       := .tools/gofumpt
 GOIMPORTS     := .tools/goimports
 GOLANGCI_LINT := $(shell if [ -x .tools/golangci-lint ]; then echo .tools/golangci-lint; elif command -v golangci-lint >/dev/null 2>&1; then command -v golangci-lint; else echo .tools/golangci-lint; fi)
 
-.PHONY: build fmt fmt-check lint test ci tools clean
+.PHONY: build build-web test-web fmt fmt-check lint test ci tools clean
+
+build-web:
+	@cd web && pnpm install --frozen-lockfile && pnpm build
+
+test-web:
+	@cd web && pnpm test
 
 build:
 	@mkdir -p bin

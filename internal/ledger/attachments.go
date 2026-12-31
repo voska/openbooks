@@ -183,6 +183,35 @@ func (s *Service) ListAttachments(ctx context.Context, actor auth.Actor, entityS
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate attachments: %w", err)
 	}
+	if len(out) == 0 || unlinkedOnly {
+		return out, nil
+	}
+
+	// Populate links for all returned attachments in a single query.
+	linkQ := s.db.Rebind(`SELECT attachment_id, target_type, target_id, created_by, created_at
+		FROM attachment_links WHERE entity_id = ? ORDER BY created_at ASC`)
+	lRows, err := s.db.SQL.QueryContext(ctx, linkQ, ent.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list attachment links: %w", err)
+	}
+	defer func() { _ = lRows.Close() }()
+
+	linksByAtt := make(map[string][]AttachmentLink)
+	for lRows.Next() {
+		var lk AttachmentLink
+		if err := lRows.Scan(&lk.AttachmentID, &lk.TargetType, &lk.TargetID, &lk.CreatedBy, &lk.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan attachment link: %w", err)
+		}
+		linksByAtt[lk.AttachmentID] = append(linksByAtt[lk.AttachmentID], lk)
+	}
+	if err := lRows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate attachment links: %w", err)
+	}
+	for i := range out {
+		if links := linksByAtt[out[i].ID]; len(links) > 0 {
+			out[i].Links = links
+		}
+	}
 	return out, nil
 }
 

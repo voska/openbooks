@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"os/signal"
 	"strconv"
 	"strings"
@@ -344,16 +345,36 @@ func (c *AuditLogCmd) Run(g *Globals) error {
 	return emitResult(g, "audit-log", target.Entity, events, []string{"SEQ", "AT", "ACTOR", "ACTION", "TYPE", "RESOURCE", "HASH"}, rows)
 }
 
-// ServeCmd starts the embedded OpenAPI 3.1 HTTP REST + Streamable HTTP MCP server.
+// ServeCmd starts the embedded OpenAPI 3.1 HTTP REST + Streamable HTTP MCP + Web UI server.
 type ServeCmd struct {
 	Bind            string        `default:"127.0.0.1:8080" env:"BOOKS_BIND" help:"Address and port to listen on."`
 	AllowLocalOwner bool          `name:"allow-local-owner" help:"Allow unauthenticated requests as local owner (localhost dev only)."`
 	EnableScheduler bool          `name:"enable-scheduler" env:"BOOKS_ENABLE_SCHEDULER" help:"Run DB-leased background bank/payroll sync sweeps."`
 	SyncInterval    time.Duration `name:"sync-interval" default:"6h" help:"Background sync sweep interval when --enable-scheduler is set."`
+	UIDir           string        `name:"ui-dir" env:"BOOKS_UI_DIR" help:"Serve a custom static web UI directory instead of the embedded UI (PocketBase-style swap)."`
+	NoUI            bool          `name:"no-ui" env:"BOOKS_NO_UI" help:"Disable the web UI completely (headless REST API + MCP only)."`
+	UICSS           string        `name:"ui-css" env:"BOOKS_UI_CSS" help:"Path to a custom CSS skin file served at /custom.css and linked into the built-in UI."`
+	CORSOrigins     []string      `name:"cors-origin" env:"BOOKS_CORS_ORIGINS" help:"Allowed CORS origins for externally hosted web UIs (comma-separated or repeatable)."`
 }
 
 // Run executes `books serve`.
 func (c *ServeCmd) Run(g *Globals) error {
+	if c.NoUI && c.UIDir != "" {
+		return errfmt.New(errfmt.ExitUsage, "invalid_flags", "--no-ui and --ui-dir cannot be combined", "Pass either --no-ui for headless mode or --ui-dir <dir> to serve a custom UI.", nil)
+	}
+	if c.UIDir != "" {
+		info, statErr := os.Stat(c.UIDir)
+		if statErr != nil || !info.IsDir() {
+			return errfmt.New(errfmt.ExitConfig, "invalid_ui_dir", fmt.Sprintf("custom UI directory not found: %s", c.UIDir), "Point --ui-dir at a built static SPA directory containing index.html.", statErr)
+		}
+	}
+	if c.UICSS != "" {
+		info, statErr := os.Stat(c.UICSS)
+		if statErr != nil || info.IsDir() {
+			return errfmt.New(errfmt.ExitConfig, "invalid_ui_css", fmt.Sprintf("custom UI stylesheet not found: %s", c.UICSS), "Point --ui-css at a readable .css file.", statErr)
+		}
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -372,6 +393,10 @@ func (c *ServeCmd) Run(g *Globals) error {
 	srv := api.New(svc, api.Options{
 		Version:         g.Build.Version,
 		AllowLocalOwner: c.AllowLocalOwner,
+		UIDir:           c.UIDir,
+		NoUI:            c.NoUI,
+		UICSS:           c.UICSS,
+		CORSOrigins:     c.CORSOrigins,
 	})
 	httpSrv := &http.Server{
 		Addr:              c.Bind,
@@ -381,7 +406,19 @@ func (c *ServeCmd) Run(g *Globals) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		_, _ = fmt.Fprintf(g.Err, "OpenBooks listening on http://%s (OpenAPI: http://%s/v1/openapi.json, Docs: http://%s/v1/docs)\n", c.Bind, c.Bind, c.Bind)
+		uiMode := "embedded"
+		switch {
+		case c.NoUI:
+			uiMode = "disabled"
+		case c.UIDir != "":
+			uiMode = "dir:" + c.UIDir
+		case c.UICSS != "":
+			uiMode = "embedded+css:" + c.UICSS
+		}
+		_, _ = fmt.Fprintf(g.Err, "OpenBooks listening on http://%s (UI: %s, OpenAPI: http://%s/v1/openapi.json, Docs: http://%s/v1/docs)\n", c.Bind, uiMode, c.Bind, c.Bind)
+		if len(c.CORSOrigins) > 0 {
+			_, _ = fmt.Fprintf(g.Err, "CORS enabled for origins: %s\n", strings.Join(c.CORSOrigins, ", "))
+		}
 		if listenErr := httpSrv.ListenAndServe(); listenErr != nil && !errors.Is(listenErr, http.ErrServerClosed) {
 			errCh <- listenErr
 		}

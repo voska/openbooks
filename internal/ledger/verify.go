@@ -126,10 +126,14 @@ func (s *Service) verifyAuditChain(ctx context.Context) (VerifyCheck, int64, str
 	if err := rows.Err(); err != nil {
 		return VerifyCheck{}, 0, "", fmt.Errorf("iterate audit events: %w", err)
 	}
+	noun := "events"
+	if count == 1 {
+		noun = "event"
+	}
 	return VerifyCheck{
 		Name:   "audit_hash_chain",
 		Status: "pass",
-		Detail: fmt.Sprintf("verified %d chained audit event(s)", count),
+		Detail: fmt.Sprintf("Verified %d chained audit %s", count, noun),
 	}, count, expectedPrev, nil
 }
 
@@ -160,7 +164,7 @@ LIMIT 1`
 	return VerifyCheck{
 		Name:   "double_entry_balance",
 		Status: "pass",
-		Detail: "all posted journal entries satisfy debits == credits",
+		Detail: "All posted journal entries balance",
 	}, nil
 }
 
@@ -187,7 +191,7 @@ LIMIT 1`
 	return VerifyCheck{
 		Name:   "intercompany_pairs",
 		Status: "pass",
-		Detail: "all intercompany pairs are complete across entities",
+		Detail: "All intercompany pairs match across entities",
 	}, nil
 }
 
@@ -240,6 +244,16 @@ func (s *Service) ListAuditLog(ctx context.Context, actor auth.Actor, entitySlug
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate audit log: %w", err)
+	}
+	actorIDs := make([]string, 0, len(out))
+	for _, ev := range out {
+		actorIDs = append(actorIDs, ev.ActorID)
+	}
+	labels := s.resolveActorLabelMap(ctx, actorIDs)
+	for i := range out {
+		if lbl, ok := labels[out[i].ActorID]; ok {
+			out[i].ActorLabel = lbl
+		}
 	}
 	return out, nil
 }

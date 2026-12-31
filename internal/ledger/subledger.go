@@ -321,11 +321,13 @@ func (s *Service) RevealCounterpartyTIN(ctx context.Context, actor auth.Actor, e
 	if err != nil {
 		return "", errfmt.New(errfmt.ExitConfig, "decrypt_failed", "failed to decrypt vendor TIN", s.DecryptHint(ctx), err)
 	}
-	// Audit every privileged TIN read (without recording the TIN itself).
-	_ = s.withTx(ctx, func(tx *sql.Tx) error {
+	// Audit every privileged TIN read (without recording the TIN itself); fail closed if audit write fails.
+	if err := s.withTx(ctx, func(tx *sql.Tx) error {
 		_, aErr := s.appendAuditTx(ctx, tx, actor, &ent.ID, "counterparty.tin_reveal", "counterparty", cp.ID, nil, map[string]string{"code": cp.Code})
 		return aErr
-	})
+	}); err != nil {
+		return "", fmt.Errorf("audit tin reveal: %w", err)
+	}
 	return plain, nil
 }
 
@@ -578,10 +580,15 @@ func (s *Service) IssueDocument(ctx context.Context, actor auth.Actor, entitySlu
 		}
 	}
 
+	docLabel := formatDocTypeTitle(doc.DocType)
+	docRef := doc.DocNumber
+	if trimmed, ok := strings.CutPrefix(strings.ToUpper(docRef), strings.ToUpper(docLabel)+"-"); ok && trimmed != "" {
+		docRef = docRef[len(docRef)-len(trimmed):]
+	}
 	postIn := PostEntryInput{
 		EntryDate:      doc.IssueDate,
 		EntryKind:      jeKind,
-		Description:    fmt.Sprintf("%s %s — %s", strings.ToUpper(doc.DocType), doc.DocNumber, doc.CounterpartyName),
+		Description:    fmt.Sprintf("%s %s, %s", docLabel, docRef, doc.CounterpartyName),
 		Reference:      doc.DocNumber,
 		Memo:           doc.Memo,
 		IdempotencyKey: "doc-issue:" + doc.ID,
@@ -654,6 +661,18 @@ func (s *Service) VoidDocument(ctx context.Context, actor auth.Actor, entitySlug
 	doc.Status = "void"
 	doc.VoidEntryID = voidEntryID
 	return doc, nil
+}
+
+// GetDocument returns a single commercial document including all of its line items.
+func (s *Service) GetDocument(ctx context.Context, actor auth.Actor, entitySlug, docID string) (Document, error) {
+	if err := actor.Authorize(auth.PermEntryRead, entitySlug); err != nil {
+		return Document{}, err
+	}
+	ent, err := s.getEntityBySlug(ctx, s.db.SQL, entitySlug)
+	if err != nil {
+		return Document{}, err
+	}
+	return s.getDocumentByID(ctx, ent, docID)
 }
 
 // ListDocuments lists commercial documents filtered by optional docType and status.
@@ -884,7 +903,7 @@ func (s *Service) RecordPayment(ctx context.Context, actor auth.Actor, entitySlu
 	postIn := PostEntryInput{
 		EntryDate:   payDate.String(),
 		EntryKind:   domain.EntryKindPayment,
-		Description: fmt.Sprintf("Payment (%s/%s) — %s", dir, method, cp.Name),
+		Description: fmt.Sprintf("%s, %s", formatPaymentTitle(dir, method), cp.Name),
 		Reference:   in.Reference,
 		Memo:        in.Memo,
 		Lines:       jeLines,
@@ -1066,4 +1085,54 @@ func scanDocument(sc scanner, entitySlug string, funcCcy domain.Currency) (Docum
 	d.PostedEntryID = nullStrPtr(postID)
 	d.VoidEntryID = nullStrPtr(voidID)
 	return d, nil
+}
+
+func formatDocTypeTitle(docType string) string {
+	switch strings.ToLower(docType) {
+	case "invoice":
+		return "Invoice"
+	case "bill":
+		return "Bill"
+	case "credit_note":
+		return "Credit note"
+	case "vendor_credit":
+		return "Vendor credit"
+	case "estimate":
+		return "Estimate"
+	default:
+		return docType
+	}
+}
+
+func formatPaymentTitle(dir, method string) string {
+	m := strings.ToLower(strings.TrimSpace(method))
+	var mLabel string
+	switch m {
+	case "ach":
+		mLabel = "ACH"
+	case "wire":
+		mLabel = "Wire"
+	case "card":
+		mLabel = "Card"
+	case "check":
+		mLabel = "Check"
+	case "stripe":
+		mLabel = "Stripe"
+	case "paypal":
+		mLabel = "PayPal"
+	case "cash":
+		mLabel = "Cash"
+	default:
+		mLabel = strings.ToUpper(m)
+	}
+	if dir == "inflow" {
+		if mLabel == "" {
+			return "Customer receipt"
+		}
+		return mLabel + " receipt"
+	}
+	if mLabel == "" {
+		return "Payment"
+	}
+	return mLabel + " payment"
 }

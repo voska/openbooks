@@ -212,6 +212,31 @@ func LocalOwnerActor(username string) Actor {
 	}
 }
 
+// EffectivePermissions returns the sorted intersection of permissions granted by
+// the actor's role and API capability pack.
+func (a Actor) EffectivePermissions() []Permission {
+	rolePerms, ok := rolePermissions[a.Role]
+	if !ok {
+		return []Permission{}
+	}
+	pack := a.Pack
+	if pack == "" {
+		pack = PackAll
+	}
+	spec, ok := packRegistry[pack]
+	if !ok {
+		return []Permission{}
+	}
+	out := make([]Permission, 0, len(rolePerms))
+	for _, p := range rolePerms {
+		if pack == PackAll || slices.Contains(spec.Permissions, p) {
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // Authorize checks role, pack, and optional entity scope for a requested permission.
 func (a Actor) Authorize(perm Permission, entitySlug string) error {
 	if !a.Role.Valid() {

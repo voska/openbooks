@@ -70,6 +70,7 @@ type AuditEvent struct {
 	ID           string  `json:"id"`
 	EntityID     *string `json:"entity_id,omitempty"`
 	ActorID      string  `json:"actor_id"`
+	ActorLabel   string  `json:"actor_label,omitempty"`
 	ActorRole    string  `json:"actor_role"`
 	Action       string  `json:"action"`
 	ResourceType string  `json:"resource_type"`
@@ -79,6 +80,48 @@ type AuditEvent struct {
 	PrevHash     string  `json:"prev_hash"`
 	RowHash      string  `json:"row_hash"`
 	CreatedAt    string  `json:"created_at"`
+}
+
+// resolveActorLabelMap maps raw actor IDs ("token:<id>", "local:<user>") to human labels.
+func (s *Service) resolveActorLabelMap(ctx context.Context, actorIDs []string) map[string]string {
+	out := make(map[string]string, len(actorIDs))
+	tokenIDs := make([]string, 0)
+	seenTok := map[string]bool{}
+	for _, id := range actorIDs {
+		if id == "" {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(id, "token:"); ok && rest != "" {
+			if !seenTok[rest] {
+				seenTok[rest] = true
+				tokenIDs = append(tokenIDs, rest)
+			}
+		} else if rest, ok := strings.CutPrefix(id, "local:"); ok && rest != "" {
+			out[id] = rest
+		} else {
+			out[id] = id
+		}
+	}
+	if len(tokenIDs) == 0 {
+		return out
+	}
+	placeholders := strings.TrimRight(strings.Repeat("?,", len(tokenIDs)), ",")
+	args := make([]any, len(tokenIDs))
+	for i, tid := range tokenIDs {
+		args[i] = tid
+	}
+	rows, err := s.db.SQL.QueryContext(ctx, s.db.Rebind(`SELECT id, label FROM api_tokens WHERE id IN (`+placeholders+`)`), args...)
+	if err != nil {
+		return out
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var tid, label string
+		if err := rows.Scan(&tid, &label); err == nil && label != "" {
+			out["token:"+tid] = label
+		}
+	}
+	return out
 }
 
 func (s *Service) withTx(ctx context.Context, fn func(tx *sql.Tx) error) error {

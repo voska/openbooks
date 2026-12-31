@@ -45,6 +45,15 @@ server:
   syncInterval: "6h"
   # NEVER enable in production; for localhost-only dev testing only.
   allowLocalOwner: false
+  # Flexible UI controls:
+  # Disable embedded Web UI (headless REST API + MCP only).
+  noUI: false
+  # Serve a custom static SPA directory mounted into the pod instead of the embedded UI.
+  uiDir: ""
+  # Serve an operator CSS skin file at /custom.css linked into the built-in UI.
+  uiCSS: ""
+  # Allowed CORS origins for externally hosted custom Web UIs.
+  corsOrigins: []
 
 # Secrets injection. In production (SOPS / ExternalSecrets / 1Password Operator),
 # create a Secret containing BOOKS_DB, BOOKS_MASTER_KEY, and optionally

@@ -16,21 +16,75 @@ import (
 // Schedule defines a prepaid amortization, deferred revenue recognition (rev-rec),
 // straight-line fixed-asset depreciation, or recurring journal schedule.
 type Schedule struct {
-	ID                string              `json:"id"`
-	EntityID          string              `json:"entity_id"`
-	EntitySlug        string              `json:"entity_slug,omitempty"`
-	Name              string              `json:"name"`
-	ScheduleKind      string              `json:"schedule_kind"` // prepaid | rev_rec | depreciation | recurring
-	DebitAccountCode  string              `json:"debit_account_code"`
-	CreditAccountCode string              `json:"credit_account_code"`
-	TotalAmount       domain.MoneyDisplay `json:"total_amount"`
-	TotalPeriods      int                 `json:"total_periods"`
-	CompletedPeriods  int                 `json:"completed_periods"`
-	StartDate         string              `json:"start_date"`
-	Status            string              `json:"status"`
-	Memo              string              `json:"memo,omitempty"`
-	CreatedBy         string              `json:"created_by"`
-	CreatedAt         string              `json:"created_at"`
+	ID                string               `json:"id"`
+	EntityID          string               `json:"entity_id"`
+	EntitySlug        string               `json:"entity_slug,omitempty"`
+	Name              string               `json:"name"`
+	ScheduleKind      string               `json:"schedule_kind"` // prepaid | rev_rec | depreciation | recurring
+	DebitAccountCode  string               `json:"debit_account_code"`
+	CreditAccountCode string               `json:"credit_account_code"`
+	TotalAmount       domain.MoneyDisplay  `json:"total_amount"`
+	TotalPeriods      int                  `json:"total_periods"`
+	CompletedPeriods  int                  `json:"completed_periods"`
+	DuePeriods        int                  `json:"due_periods"`
+	NextPeriodAmount  *domain.MoneyDisplay `json:"next_period_amount,omitempty"`
+	StartDate         string               `json:"start_date"`
+	Status            string               `json:"status"`
+	Memo              string               `json:"memo,omitempty"`
+	CreatedBy         string               `json:"created_by"`
+	CreatedAt         string               `json:"created_at"`
+}
+
+func schedulePeriodAmountMinor(sc Schedule, periodIdx int) int64 {
+	if sc.ScheduleKind == "recurring" {
+		return sc.TotalAmount.AmountMinor
+	}
+	base := sc.TotalAmount.AmountMinor / int64(sc.TotalPeriods)
+	rem := sc.TotalAmount.AmountMinor % int64(sc.TotalPeriods)
+	if periodIdx == sc.TotalPeriods {
+		return base + rem
+	}
+	return base
+}
+
+func populateScheduleMetrics(sc *Schedule, today domain.Date) {
+	remaining := sc.TotalPeriods - sc.CompletedPeriods
+	if remaining < 0 {
+		remaining = 0
+	}
+	if remaining > 0 {
+		amtMinor := schedulePeriodAmountMinor(*sc, sc.CompletedPeriods+1)
+		if disp, err := (domain.Money{AmountMinor: amtMinor, Currency: sc.TotalAmount.Currency}).Display(); err == nil {
+			sc.NextPeriodAmount = &disp
+		}
+	}
+	if remaining == 0 || sc.Status == "completed" {
+		sc.DuePeriods = 0
+		return
+	}
+	startTime, err := time.Parse("2006-01-02", sc.StartDate)
+	if err != nil {
+		return
+	}
+	todayTime, err := time.Parse("2006-01-02", today.String())
+	if err != nil {
+		return
+	}
+	elapsedMonths := (todayTime.Year()-startTime.Year())*12 + int(todayTime.Month()-startTime.Month()) + 1
+	if elapsedMonths < 0 {
+		elapsedMonths = 0
+	}
+	if elapsedMonths > sc.TotalPeriods {
+		elapsedMonths = sc.TotalPeriods
+	}
+	due := elapsedMonths - sc.CompletedPeriods
+	if due < 0 {
+		due = 0
+	}
+	if due > remaining {
+		due = remaining
+	}
+	sc.DuePeriods = due
 }
 
 // CreateScheduleInput configures a deterministic straight-line or recurring schedule.
@@ -161,6 +215,7 @@ func (s *Service) CreateSchedule(ctx context.Context, actor auth.Actor, entitySl
 	if err != nil {
 		return Schedule{}, err
 	}
+	populateScheduleMetrics(&sched, domain.TodayUTC())
 	return sched, nil
 }
 
@@ -184,12 +239,14 @@ func (s *Service) ListSchedules(ctx context.Context, actor auth.Actor, entitySlu
 	}
 	defer func() { _ = rows.Close() }()
 
+	today := domain.TodayUTC()
 	out := make([]Schedule, 0)
 	for rows.Next() {
 		sc, err := scanSchedule(rows, ent.Slug)
 		if err != nil {
 			return nil, err
 		}
+		populateScheduleMetrics(&sc, today)
 		out = append(out, sc)
 	}
 	if err := rows.Err(); err != nil {
@@ -237,17 +294,7 @@ func (s *Service) RunSchedulePeriod(ctx context.Context, actor auth.Actor, entit
 	}
 
 	periodIdx := sc.CompletedPeriods + 1
-	var amtMinor int64
-	if sc.ScheduleKind == "recurring" {
-		amtMinor = sc.TotalAmount.AmountMinor
-	} else {
-		base := sc.TotalAmount.AmountMinor / int64(sc.TotalPeriods)
-		rem := sc.TotalAmount.AmountMinor % int64(sc.TotalPeriods)
-		amtMinor = base
-		if periodIdx == sc.TotalPeriods {
-			amtMinor += rem
-		}
-	}
+	amtMinor := schedulePeriodAmountMinor(sc, periodIdx)
 
 	jeKind := domain.EntryKindStandard
 	switch sc.ScheduleKind {
