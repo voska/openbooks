@@ -62,9 +62,11 @@ All money values are stored as integer minor units (`int64`), never floating-poi
 
 In automation, require both exit 0 and `"healthy": true`. Set `BOOKS_SERVER` to the server URL and `BOOKS_TOKEN` to a token for that server, then check the report with `jq`. The example ignores saved profiles and `BOOKS_DB`, because a database set in either one overrides `--server`.
 
+Run this example in a script. If you paste it into an interactive shell, `exit` closes the shell on failure.
+
 ```sh
-report=$(BOOKS_CONFIG=/dev/null BOOKS_DB= books verify --server "${BOOKS_SERVER:?}" --json --results-only) &&
-  printf '%s\n' "$report" | jq -e '.healthy == true'
+report=$(BOOKS_CONFIG=/dev/null BOOKS_DB= BOOKS_PROFILE= books verify --server "${BOOKS_SERVER:?}" --json --results-only) &&
+  printf '%s\n' "$report" | jq -e '.healthy == true' || exit
 ```
 
 ## Interface
