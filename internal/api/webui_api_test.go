@@ -578,6 +578,15 @@ func TestV41AttachmentsLinksUTF8HeadersAndScheduleMetrics(t *testing.T) {
 		t.Fatalf("extracted_text mismatch: got %v want %q", uploaded.ExtractedText, wantNote)
 	}
 
+	content := serveFrom(srv.Handler(), http.MethodGet, "/v1/entities/v41-co/attachments/"+uploaded.ID+"/content",
+		localHost, "127.0.0.1:50000", "", map[string]string{"Authorization": "Bearer " + tok.Secret})
+	if content.Code != http.StatusOK || content.Body.String() != "receipt body" {
+		t.Fatalf("download attachment: %d %s", content.Code, content.Body)
+	}
+	if got := content.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("attachment X-Content-Type-Options = %q, want nosniff", got)
+	}
+
 	// 2. Link attachment and confirm GET /attachments list populates Links in batch.
 	status, raw = doJSON(t, ts, http.MethodPost, "/v1/entities/v41-co/attachments/"+uploaded.ID+"/links", tok.Secret, nil, map[string]string{
 		"target_type": "counterparty",
