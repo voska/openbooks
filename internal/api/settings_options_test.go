@@ -70,15 +70,13 @@ func TestSettingsDefaultTokenProposesWithoutPosting(t *testing.T) {
 	if status != http.StatusOK || json.Unmarshal(raw, &who) != nil {
 		t.Fatalf("whoami with default token got %d", status)
 	}
-	if !slices.Contains(who.Permissions, auth.PermEntryPropose) {
-		t.Errorf("default token cannot propose entries: %v", who.Permissions)
+	// The whole set, so that any permission added to the default key is a deliberate change.
+	want := []auth.Permission{
+		auth.PermAccountRead, auth.PermAttachmentRead, auth.PermEntityRead, auth.PermEntryPreview,
+		auth.PermEntryPropose, auth.PermEntryRead, auth.PermProposalRead, auth.PermSourceSync,
 	}
-	for _, perm := range []auth.Permission{
-		auth.PermEntryPost, auth.PermEntryPostAdjusting, auth.PermEntryReverse, auth.PermProposalReview, auth.PermTokenManage,
-	} {
-		if slices.Contains(who.Permissions, perm) {
-			t.Errorf("default token must not hold %q", perm)
-		}
+	if !slices.Equal(who.Permissions, want) {
+		t.Errorf("default token permissions are %v, want %v", who.Permissions, want)
 	}
 }
 
