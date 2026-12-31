@@ -87,7 +87,7 @@ function formatAxisTick(minor: number, currency: string, unitScale: number): str
  * - Supports negative months (net refunds / expense credits) drawn cleanly below zero
  * - Slim paired bars (up to 12px wide, 2px corners): Revenue in teal, Expenses in neutral slate
  * - OpenBooks trust encoding: closed months draw solid; open months draw lighter fill + outline
- *   and label directly on the axis as "Dec · open" (no template legend footer)
+ *   and share one "Open" marker under their month labels (no template legend footer)
  * - Touch: first tap selects/previews the month; second tap opens that month's P&L
  * - Accessible: role="group" with keyboard-focusable month buttons & accent focus ring
  */
@@ -117,8 +117,10 @@ export function ProfitChart({
   const unitScale = Math.pow(10, decimals);
 
   const compact = width < 520;
-  const hasOpen = months.some((m) => !m.closed);
-  const padBottom = compact && hasOpen ? 34 : 26;
+  // Closing locks every month through a date, so the open months are the ones after the last closed one.
+  const openFrom = months.map((m) => m.closed).lastIndexOf(true) + 1;
+  const hasOpen = openFrom < months.length;
+  const padBottom = hasOpen ? 38 : 26;
   const chartHeight = (compact ? 186 : 216) + (compact && hasOpen ? 8 : 0);
   const padLeft = compact ? 44 : 50;
   const padRight = 14;
@@ -233,7 +235,6 @@ export function ProfitChart({
 
           const isHovered = hoveredMonth === m.month;
           const shortName = monthLabel(m.month, compact);
-          const showInlineOpen = !m.closed && !compact && slotW >= 54;
 
           return (
             <g
@@ -291,28 +292,40 @@ export function ProfitChart({
                 />
               )}
 
-              {/* Month X-axis label ("Dec · open" for unclosed months) */}
+              {/* Month X-axis label */}
               <text
                 x={centerX}
                 y={padTop + plotH + 17}
                 textAnchor="middle"
                 className={`profit-axis-label ${isHovered ? 'profit-axis-label-active' : ''}`}
               >
-                {showInlineOpen ? `${shortName} · open` : shortName}
+                {shortName}
               </text>
-              {!m.closed && !showInlineOpen && (
-                <text
-                  x={centerX}
-                  y={padTop + plotH + 29}
-                  textAnchor="middle"
-                  className="profit-axis-open-sub"
-                >
-                  open
-                </text>
-              )}
             </g>
           );
         })}
+
+        {/* One marker spanning the open months; each month's own status is in its accessible name */}
+        {hasOpen && (
+          <g aria-hidden="true">
+            <line
+              x1={padLeft + openFrom * slotW + 2}
+              x2={padLeft + plotW - 2}
+              y1={padTop + plotH + 23}
+              y2={padTop + plotH + 23}
+              stroke="var(--accent)"
+              className="profit-open-span"
+            />
+            <text
+              x={padLeft + ((openFrom + months.length) / 2) * slotW}
+              y={padTop + plotH + 35}
+              textAnchor="middle"
+              className="profit-axis-open-sub"
+            >
+              Open
+            </text>
+          </g>
+        )}
       </svg>
     </div>
   );
