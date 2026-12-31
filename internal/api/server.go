@@ -122,7 +122,7 @@ func localOwnerMiddleware(next http.Handler) http.Handler {
 		if !isLoopbackAddr(r.Host) || !isLoopbackAddr(r.RemoteAddr) || !isSameOrigin(r) {
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"type":"urn:openbooks:error:local_only","title":"Forbidden","status":403,"detail":"Local owner mode only accepts requests from this computer and from this server's own web UI. In a browser, type the 127.0.0.1 or localhost address in directly."}`))
+			_, _ = w.Write([]byte(`{"type":"urn:openbooks:error:local_only","title":"Forbidden","status":403,"detail":"Local owner mode only accepts requests from the computer this server runs on and, in a browser, from this server's own web UI. On that computer, use the 127.0.0.1 or localhost address; in a browser, type it in directly. To connect from another computer, restart the server without --allow-local-owner and use a token."}`))
 			return
 		}
 		next.ServeHTTP(w, r)
