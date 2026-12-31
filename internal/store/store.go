@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -45,12 +46,31 @@ type DB struct {
 // local SQLite database file/URI (path, file:..., or :memory:), configuring
 // SQLite WAL mode and strict foreign keys automatically.
 func Open(ctx context.Context, dsn string) (*DB, error) {
+	return open(ctx, dsn, false)
+}
+
+// OpenReadOnly connects without creating a database or changing its journal mode.
+func OpenReadOnly(ctx context.Context, dsn string) (*DB, error) {
+	return open(ctx, dsn, true)
+}
+
+func open(ctx context.Context, dsn string, readOnly bool) (*DB, error) {
 	trimmed := strings.TrimSpace(dsn)
 	if trimmed == "" {
 		return nil, fmt.Errorf("%w: empty DSN", ErrUnsupportedDSN)
 	}
 
 	if strings.HasPrefix(trimmed, "postgres://") || strings.HasPrefix(trimmed, "postgresql://") {
+		if readOnly {
+			u, err := url.Parse(trimmed)
+			if err != nil {
+				return nil, ErrUnsupportedDSN
+			}
+			q := u.Query()
+			q.Set("default_transaction_read_only", "on")
+			u.RawQuery = q.Encode()
+			trimmed = u.String()
+		}
 		sqlDB, err := sql.Open("pgx", trimmed)
 		if err != nil {
 			return nil, fmt.Errorf("open postgres: %w", err)
@@ -63,7 +83,24 @@ func Open(ctx context.Context, dsn string) (*DB, error) {
 	}
 
 	// Local SQLite path or memory DSN.
-	if trimmed != ":memory:" && !strings.HasPrefix(trimmed, "file:") {
+	if readOnly {
+		if trimmed == ":memory:" {
+			return nil, ErrUnsupportedDSN
+		}
+		if strings.HasPrefix(trimmed, "file:") {
+			// A caller's mode or connection pragmas can initialize or modify the file.
+			if end := strings.IndexAny(trimmed, "?#"); end >= 0 {
+				trimmed = trimmed[:end]
+			}
+		} else {
+			path, err := filepath.Abs(trimmed)
+			if err != nil {
+				return nil, fmt.Errorf("resolve sqlite path: %w", err)
+			}
+			trimmed = (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
+		}
+		trimmed += "?mode=ro"
+	} else if trimmed != ":memory:" && !strings.HasPrefix(trimmed, "file:") {
 		dir := filepath.Dir(trimmed)
 		if dir != "" && dir != "." {
 			if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -83,7 +120,7 @@ func Open(ctx context.Context, dsn string) (*DB, error) {
 		"PRAGMA foreign_keys = ON;",
 		"PRAGMA busy_timeout = 5000;",
 	}
-	if trimmed != ":memory:" {
+	if !readOnly && trimmed != ":memory:" {
 		pragmas = append(pragmas, "PRAGMA journal_mode = WAL;", "PRAGMA synchronous = NORMAL;")
 	}
 	for _, p := range pragmas {

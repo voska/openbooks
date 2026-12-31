@@ -157,7 +157,7 @@ flowchart TB
     --blobs "s3://example-books-blobs" \
     --bind "0.0.0.0:8080"
   # Remote CLI client points at server seamlessly:
-  books auth login --server https://books.example.com
+  books login https://books.example.com
   books report pnl --entity example-studio --from 2026-01-01 --to 2026-12-31 --json
   ```
 - **No external job queue:** Background tasks (scheduled bank sync, recurring journals, rev-rec schedule posting, daily FX rate fetch) run inside `books serve` via a DB-backed advisory lease table (`scheduled_jobs` + `job_leases` — works identically in SQLite and Postgres, horizontal-safe across K8s replicas via `SELECT ... FOR UPDATE SKIP LOCKED` on Postgres).
@@ -173,7 +173,7 @@ flowchart TB
      - **Intercompany Balance Elimination:** Zeroes paired `Due To` / `Due From` balances (and alerts on any out-of-balance in-transit delta!).
      - **Intercompany Revenue/Expense Elimination:** Zeroes internal management fees/charges so consolidated revenue isn't double-counted.
      - **FX Translation (CTA) & Minority Interest (NCI):** If a subsidiary uses another functional currency (e.g., EUR), translates P&L at average rate / BS at closing rate with difference to `Equity: CTA`; if `ownership_bps < 10000`, splits NCI (for 100%-owned subsidiaries like Example Services, NCI = `$0.00`).
-  4. **4-Column CPA Consolidating Workpaper (`books group report --parent example-holdings --eliminate`):** Outputs `Parent | Subsidiary | Eliminations | Consolidated` — the exact format US CPAs need for Consolidated Form 1120 (Form 851) or disregarded-SMLLC rollups.
+  4. **4-Column CPA Consolidating Workpaper (`books group trial-balance --parent example-holdings --eliminate`):** Outputs `Parent | Subsidiary | Eliminations | Consolidated` — the exact format US CPAs need for Consolidated Form 1120 (Form 851) or disregarded-SMLLC rollups.
 - **Rejected alternative:** One SQLite file per company breaks cleanly on Postgres, prevents atomic intercompany transactions & eliminations, and recreates SlowBooks' `"This server serves one company"` API limitation.
 
 ### 4.4 Single-Source-of-Truth Type Safety (DRY / KISS)

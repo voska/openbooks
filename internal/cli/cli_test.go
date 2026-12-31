@@ -47,7 +47,7 @@ func runCLIWithInput(t *testing.T, stdin io.Reader, args ...string) (string, str
 	if err != nil {
 		return stdout.String(), stderr.String(), err
 	}
-	err = kctx.Run(&root.Globals)
+	err = root.Dispatch(kctx)
 	return stdout.String(), stderr.String(), err
 }
 
