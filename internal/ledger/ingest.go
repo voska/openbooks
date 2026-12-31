@@ -1323,11 +1323,16 @@ func (s *Service) MatchStagedTransaction(ctx context.Context, actor auth.Actor, 
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	err = s.withTx(ctx, func(tx *sql.Tx) error {
-		upd := s.db.Rebind(`UPDATE staged_transactions SET status = 'matched', matched_entry_id = ?, updated_at = ? WHERE id = ?`)
-		if _, err := tx.ExecContext(ctx, upd, entryID, now, st.ID); err != nil {
+		upd := s.db.Rebind(`UPDATE staged_transactions SET status = 'matched', matched_entry_id = ?, updated_at = ?
+			WHERE entity_id = ? AND id = ? AND status = ?`)
+		res, err := tx.ExecContext(ctx, upd, entryID, now, ent.ID, st.ID, st.Status)
+		if err != nil {
 			return fmt.Errorf("mark staged matched: %w", err)
 		}
-		_, err := s.appendAuditTx(ctx, tx, actor, &ent.ID, "staged.match", "staged_transaction", st.ID, st, map[string]string{"matched_entry_id": entryID})
+		if err := s.checkStagedUpdate(ctx, tx, ent, st.ID, res); err != nil {
+			return err
+		}
+		_, err = s.appendAuditTx(ctx, tx, actor, &ent.ID, "staged.match", "staged_transaction", st.ID, st, map[string]string{"matched_entry_id": entryID})
 		return err
 	})
 	if err != nil {
@@ -1352,17 +1357,22 @@ func (s *Service) IgnoreStagedTransaction(ctx context.Context, actor auth.Actor,
 	if err != nil {
 		return StagedTransaction{}, err
 	}
-	if st.Status == "posted" {
-		return StagedTransaction{}, errfmt.New(errfmt.ExitInvariantViolation, "already_posted", "posted staged transaction cannot be ignored; reverse its journal entry instead", "", nil)
+	if st.Status == "posted" || st.Status == "matched" {
+		return StagedTransaction{}, errfmt.New(errfmt.ExitInvariantViolation, "already_posted", fmt.Sprintf("%s staged transaction cannot be ignored; reverse its journal entry instead", st.Status), "", nil)
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	err = s.withTx(ctx, func(tx *sql.Tx) error {
-		upd := s.db.Rebind(`UPDATE staged_transactions SET status = 'ignored', updated_at = ? WHERE id = ?`)
-		if _, err := tx.ExecContext(ctx, upd, now, st.ID); err != nil {
+		upd := s.db.Rebind(`UPDATE staged_transactions SET status = 'ignored', updated_at = ?
+			WHERE entity_id = ? AND id = ? AND status = ?`)
+		res, err := tx.ExecContext(ctx, upd, now, ent.ID, st.ID, st.Status)
+		if err != nil {
 			return fmt.Errorf("mark staged ignored: %w", err)
 		}
-		_, err := s.appendAuditTx(ctx, tx, actor, &ent.ID, "staged.ignore", "staged_transaction", st.ID, st, map[string]string{"reason": reason})
+		if err := s.checkStagedUpdate(ctx, tx, ent, st.ID, res); err != nil {
+			return err
+		}
+		_, err = s.appendAuditTx(ctx, tx, actor, &ent.ID, "staged.ignore", "staged_transaction", st.ID, st, map[string]string{"reason": reason})
 		return err
 	})
 	if err != nil {
@@ -1371,6 +1381,24 @@ func (s *Service) IgnoreStagedTransaction(ctx context.Context, actor auth.Actor,
 	st.Status = "ignored"
 	st.UpdatedAt = now
 	return st, nil
+}
+
+func (s *Service) checkStagedUpdate(ctx context.Context, tx *sql.Tx, ent Entity, id string, res sql.Result) error {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("count updated staged transactions: %w", err)
+	}
+	if n == 1 {
+		return nil
+	}
+	st, err := s.getStagedByID(ctx, tx, ent, id)
+	if err != nil {
+		return err
+	}
+	if st.Status == "posted" || st.Status == "matched" {
+		return errfmt.New(errfmt.ExitInvariantViolation, "already_posted", fmt.Sprintf("staged transaction %s is already %s", st.ID, st.Status), "", nil)
+	}
+	return errfmt.New(errfmt.ExitInvariantViolation, "invalid_staged_status", fmt.Sprintf("staged transaction %s changed status during review", st.ID), "", nil)
 }
 
 func buildStagedJournalLines(bankCode, targetCode, feeCode string, st StagedTransaction, fxRate string) []JournalLineInput {
