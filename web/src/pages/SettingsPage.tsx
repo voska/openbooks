@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { AccountPicker } from '../components/AccountPicker';
 import { CopyButton } from '../components/CopyButton';
@@ -16,6 +16,7 @@ import { buildEntityTree } from '../components/Shell';
 import { ApiError, api } from '../lib/api';
 import { useApp, usePageHeader } from '../lib/appContext';
 import { formatDateCompact, formatTaxForm, formatTimeHHMM } from '../lib/dates';
+import settingsOptions from '../lib/settingsOptions.json';
 import type {
   Account,
   CategorizationRule,
@@ -26,6 +27,52 @@ import type {
 } from '../lib/types';
 
 type SettingsSection = 'sources' | 'rules' | 'dimensions' | 'companies' | 'tokens';
+
+interface DrawerFormProps {
+  id: string;
+  /** Rejections are shown inside this form, so the drawer stays open with its values. */
+  onSubmit: () => Promise<void>;
+  errorFallback: string;
+  /** Shown when the server answers `already_exists`; its own text is a raw database error. */
+  duplicateError?: string;
+  /** Current field values; changing any of them clears the error. */
+  values: string[];
+  children: ReactNode;
+}
+
+/** Drawer unmounts its children on close, which also drops the error. */
+function DrawerForm({ id, onSubmit, errorFallback, duplicateError, values, children }: DrawerFormProps) {
+  const [error, setError] = useState<string | null>(null);
+  const valuesKey = JSON.stringify(values);
+
+  useEffect(() => setError(null), [valuesKey]);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await onSubmit();
+    } catch (err) {
+      if (!(err instanceof ApiError)) setError(errorFallback);
+      else setError((err.code === 'already_exists' && duplicateError) || err.detail);
+    }
+  };
+
+  return (
+    <form
+      id={id}
+      onSubmit={(e) => void handleSubmit(e)}
+      style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+    >
+      {error && (
+        <div className="notice notice-danger" role="alert">
+          {error}
+        </div>
+      )}
+      {children}
+    </form>
+  );
+}
 
 export function SettingsPage() {
   const { entity: entitySlug = '', section: rawSection = 'sources' } = useParams<{
@@ -74,8 +121,9 @@ export function SettingsPage() {
 
   const [addingToken, setAddingToken] = useState(false);
   const [tokLabel, setTokLabel] = useState('');
-  const [tokRole, setTokRole] = useState('agent_proposer');
-  const [tokPack, setTokPack] = useState('agent-proposer');
+  const [tokRole, setTokRole] = useState(settingsOptions.defaultToken.role);
+  const [tokPack, setTokPack] = useState(settingsOptions.defaultToken.pack);
+  const [packs, setPacks] = useState([settingsOptions.defaultToken.pack]);
   const [newlyIssued, setNewlyIssued] = useState<IssuedToken | null>(null);
 
   const [addingDim, setAddingDim] = useState(false);
@@ -154,8 +202,9 @@ export function SettingsPage() {
       } else if (section === 'companies') {
         await refreshEntities();
       } else if (section === 'tokens') {
-        const toks = await api.listTokens();
+        const [toks, registeredPacks] = await Promise.all([api.listTokens(), api.listPacks()]);
         setTokens(toks);
+        setPacks(registeredPacks);
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : 'Failed to load settings');
@@ -183,85 +232,68 @@ export function SettingsPage() {
     }
   };
 
-  const handleCreateSource = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleCreateSource = async () => {
     if (!srcName.trim() || !srcAccount) return;
-    setError(null);
-    try {
-      await api.createSource(entitySlug, {
-        name: srcName.trim(),
-        adapter: srcAdapter,
-        ledger_account_code: srcAccount,
-      });
-      setAddingSource(false);
-      setSrcName('');
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.detail : 'Could not add source');
-    }
+    await api.createSource(entitySlug, {
+      name: srcName.trim(),
+      adapter: srcAdapter,
+      ledger_account_code: srcAccount,
+    });
+    setAddingSource(false);
+    setSrcName('');
+    await load();
   };
 
-  const handleCreateRule = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleCreateRule = async () => {
     if (!ruleName.trim() || !rulePattern.trim() || !ruleAccount) return;
-    setError(null);
-    try {
-      await api.createRule(entitySlug, {
-        name: ruleName.trim(),
-        match_counterparty: rulePattern.trim(),
-        direction: ruleDir,
-        target_account_code: ruleAccount,
-      });
-      setAddingRule(false);
-      setRuleName('');
-      setRulePattern('');
-      setRuleAccount('');
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.detail : 'Could not create rule');
-    }
+    await api.createRule(entitySlug, {
+      name: ruleName.trim(),
+      match_counterparty: rulePattern.trim(),
+      direction: ruleDir,
+      target_account_code: ruleAccount,
+    });
+    setAddingRule(false);
+    setRuleName('');
+    setRulePattern('');
+    setRuleAccount('');
+    await load();
   };
 
-  const handleCreateEntity = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleCreateEntity = async () => {
     if (!entSlug.trim() || !entName.trim()) return;
-    setError(null);
-    try {
-      const created = await api.createEntity({
-        slug: entSlug.trim().toLowerCase(),
-        legal_name: entName.trim(),
-        entity_type: entType,
-        tax_form: entTaxForm,
-        default_basis: entBasis,
-        seed_default_chart: true,
-      });
-      setAddingEntity(false);
-      setEntSlug('');
-      setEntName('');
-      await refreshEntities();
-      navigate(`/e/${encodeURIComponent(created.slug)}/home`);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.detail : 'Could not create company');
-    }
+    const created = await api.createEntity({
+      slug: entSlug.trim().toLowerCase(),
+      legal_name: entName.trim(),
+      entity_type: entType,
+      tax_form: entTaxForm,
+      default_basis: entBasis,
+      seed_default_chart: true,
+    });
+    setAddingEntity(false);
+    setEntSlug('');
+    setEntName('');
+    // The company exists by now, so a failed refresh belongs to the page, not the form.
+    await refreshEntities().then(() => navigate(`/e/${encodeURIComponent(created.slug)}/home`), load);
   };
 
-  const handleIssueToken = async (e: FormEvent) => {
-    e.preventDefault();
+  /** Reopening always starts from the default, never from an earlier `owner` or `all` choice. */
+  const closeTokenDrawer = () => {
+    setAddingToken(false);
+    setTokRole(settingsOptions.defaultToken.role);
+    setTokPack(settingsOptions.defaultToken.pack);
+  };
+
+  const handleIssueToken = async () => {
     if (!tokLabel.trim()) return;
-    setError(null);
-    try {
-      const issued = await api.createToken({
-        label: tokLabel.trim(),
-        role: tokRole,
-        pack: tokPack,
-      });
-      setNewlyIssued(issued);
-      setAddingToken(false);
-      setTokLabel('');
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.detail : 'Could not issue token');
-    }
+    const issued = await api.createToken({
+      label: tokLabel.trim(),
+      role: tokRole,
+      pack: tokPack,
+    });
+    setNewlyIssued(issued);
+    closeTokenDrawer();
+    setTokLabel('');
+    await load();
   };
 
   const handleRevokeToken = async (id: string) => {
@@ -274,23 +306,17 @@ export function SettingsPage() {
     }
   };
 
-  const handleCreateDimension = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleCreateDimension = async () => {
     if (!dimSlug.trim() || !dimName.trim()) return;
-    setError(null);
-    try {
-      await api.createDimension(entitySlug, {
-        slug: dimSlug.trim().toLowerCase(),
-        name: dimName.trim(),
-      });
-      setAddingDim(false);
-      setDimSlug('');
-      setDimName('');
-      setNotice(`Created dimension "${dimName.trim()}".`);
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.detail : 'Could not create dimension');
-    }
+    await api.createDimension(entitySlug, {
+      slug: dimSlug.trim().toLowerCase(),
+      name: dimName.trim(),
+    });
+    setAddingDim(false);
+    setDimSlug('');
+    setDimName('');
+    setNotice(`Created dimension "${dimName.trim()}".`);
+    await load();
   };
 
   const handleAddDimensionValue = async (e: FormEvent, slug: string) => {
@@ -708,7 +734,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <form id="obk-src-form" onSubmit={handleCreateSource} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <DrawerForm id="obk-src-form" onSubmit={handleCreateSource} errorFallback="Could not add source" duplicateError="That name is already in use. Choose a different one." values={[srcName, srcAdapter, srcAccount]}>
           <div className="field">
             <label className="field-label">Name</label>
             <input className="input" required placeholder="mercury-checking" value={srcName} onChange={(e) => setSrcName(e.target.value)} />
@@ -727,7 +753,7 @@ export function SettingsPage() {
             <label className="field-label">Ledger account</label>
             <AccountPicker accounts={accounts} value={srcAccount} onChange={setSrcAccount} />
           </div>
-        </form>
+        </DrawerForm>
       </Drawer>
 
       <Drawer
@@ -743,7 +769,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <form id="obk-rule-form" onSubmit={handleCreateRule} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <DrawerForm id="obk-rule-form" onSubmit={handleCreateRule} errorFallback="Could not create rule" values={[ruleName, rulePattern, ruleDir, ruleAccount]}>
           <div className="field">
             <label className="field-label">Rule name</label>
             <input className="input" required placeholder="AWS hosting" value={ruleName} onChange={(e) => setRuleName(e.target.value)} />
@@ -764,7 +790,7 @@ export function SettingsPage() {
             <label className="field-label">Category</label>
             <AccountPicker accounts={accounts} value={ruleAccount} onChange={setRuleAccount} />
           </div>
-        </form>
+        </DrawerForm>
       </Drawer>
 
       <Drawer
@@ -780,7 +806,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <form id="obk-ent-form" onSubmit={handleCreateEntity} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <DrawerForm id="obk-ent-form" onSubmit={handleCreateEntity} errorFallback="Could not create company" duplicateError="That slug is already in use. Choose a different one." values={[entSlug, entName, entType, entTaxForm, entBasis]}>
           <div className="field">
             <label className="field-label">Legal name</label>
             <input className="input" required placeholder="Northwind Advisory, LLC" value={entName} onChange={(e) => setEntName(e.target.value)} />
@@ -793,19 +819,17 @@ export function SettingsPage() {
             <div className="field">
               <label className="field-label">Entity type</label>
               <select className="select" value={entType} onChange={(e) => setEntType(e.target.value)}>
-                <option value="smllc">SMLLC</option>
-                <option value="partnership">Partnership</option>
-                <option value="s_corp">S-Corp</option>
-                <option value="c_corp">C-Corp</option>
+                {settingsOptions.entityTypes.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
               </select>
             </div>
             <div className="field">
               <label className="field-label">Tax form</label>
               <select className="select" value={entTaxForm} onChange={(e) => setEntTaxForm(e.target.value)}>
-                <option value="schedule_c">Schedule C</option>
-                <option value="1065">Form 1065</option>
-                <option value="1120s">Form 1120-S</option>
-                <option value="1120">Form 1120</option>
+                {settingsOptions.taxForms.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
               </select>
             </div>
           </div>
@@ -816,23 +840,23 @@ export function SettingsPage() {
               <option value="accrual">Accrual</option>
             </select>
           </div>
-        </form>
+        </DrawerForm>
       </Drawer>
 
       <Drawer
         open={addingToken}
-        onClose={() => setAddingToken(false)}
+        onClose={closeTokenDrawer}
         title="Issue API key"
         icon={<IconKey size={18} />}
         size={480}
         footer={
           <>
-            <button type="button" className="btn" onClick={() => setAddingToken(false)}>Cancel</button>
+            <button type="button" className="btn" onClick={closeTokenDrawer}>Cancel</button>
             <button type="submit" form="obk-tok-form" className="btn btn-primary">Issue key</button>
           </>
         }
       >
-        <form id="obk-tok-form" onSubmit={handleIssueToken} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <DrawerForm id="obk-tok-form" onSubmit={handleIssueToken} errorFallback="Could not issue key" values={[tokLabel, tokRole, tokPack]}>
           <div className="field">
             <label className="field-label">Label</label>
             <input className="input" required placeholder="claude-bookkeeper" value={tokLabel} onChange={(e) => setTokLabel(e.target.value)} />
@@ -840,22 +864,20 @@ export function SettingsPage() {
           <div className="field">
             <label className="field-label">Role</label>
             <select className="select" value={tokRole} onChange={(e) => setTokRole(e.target.value)}>
-              <option value="agent_proposer">agent_proposer</option>
-              <option value="accountant">accountant</option>
-              <option value="cpa_readonly">cpa_readonly</option>
-              <option value="owner">owner</option>
+              {settingsOptions.tokenRoles.map((role) => (
+                <option key={role} value={role}>{role}</option>
+              ))}
             </select>
           </div>
           <div className="field">
             <label className="field-label">Permission pack</label>
             <select className="select" value={tokPack} onChange={(e) => setTokPack(e.target.value)}>
-              <option value="agent-proposer">agent-proposer</option>
-              <option value="reporting-only">reporting-only</option>
-              <option value="bookkeeping">bookkeeping</option>
-              <option value="all">all</option>
+              {packs.map((pack) => (
+                <option key={pack} value={pack}>{pack}</option>
+              ))}
             </select>
           </div>
-        </form>
+        </DrawerForm>
       </Drawer>
 
       <Drawer
@@ -872,7 +894,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <form id="obk-dim-form" onSubmit={handleCreateDimension} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <DrawerForm id="obk-dim-form" onSubmit={handleCreateDimension} errorFallback="Could not create dimension" duplicateError="That slug is already in use. Choose a different one." values={[dimSlug, dimName]}>
           <div className="field">
             <label className="field-label">Name</label>
             <input
@@ -903,7 +925,7 @@ export function SettingsPage() {
               onChange={(e) => setDimSlug(e.target.value)}
             />
           </div>
-        </form>
+        </DrawerForm>
       </Drawer>
     </div>
   );

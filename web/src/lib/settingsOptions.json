@@ -1,0 +1,16 @@
+{
+  "entityTypes": [
+    { "value": "smllc", "label": "SMLLC" },
+    { "value": "partnership", "label": "Partnership" },
+    { "value": "scorp", "label": "S-Corp" },
+    { "value": "ccorp", "label": "C-Corp" }
+  ],
+  "taxForms": [
+    { "value": "schedule_c", "label": "Schedule C" },
+    { "value": "1065", "label": "Form 1065" },
+    { "value": "1120s", "label": "Form 1120-S" },
+    { "value": "1120", "label": "Form 1120" }
+  ],
+  "tokenRoles": ["agent_proposer", "accountant", "read_only", "owner"],
+  "defaultToken": { "role": "agent_proposer", "pack": "bank-sync" }
+}
