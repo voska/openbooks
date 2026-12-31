@@ -17,6 +17,7 @@ import (
 	"github.com/voska/openbooks/internal/auth"
 	"github.com/voska/openbooks/internal/domain"
 	"github.com/voska/openbooks/internal/errfmt"
+	"github.com/voska/openbooks/internal/store"
 )
 
 // Source represents a bank, card, processor, payroll, or accounting data connection.
@@ -1267,16 +1268,6 @@ func (s *Service) MatchStagedTransaction(ctx context.Context, actor auth.Actor, 
 		return StagedTransaction{}, errfmt.New(errfmt.ExitInvariantViolation, "entry_not_posted", fmt.Sprintf("journal entry %s is not posted (status=%s)", entry.ID, entry.Status), "", nil)
 	}
 
-	// Prevent matching two rows from the same feed source to the same journal entry.
-	var dupSourceMatch int
-	dupQ := s.db.Rebind(`SELECT COUNT(*) FROM staged_transactions WHERE entity_id = ? AND source_id = ? AND matched_entry_id = ? AND id != ?`)
-	if err := s.db.SQL.QueryRowContext(ctx, dupQ, ent.ID, st.SourceID, entry.ID, st.ID).Scan(&dupSourceMatch); err != nil {
-		return StagedTransaction{}, fmt.Errorf("check duplicate source match: %w", err)
-	}
-	if dupSourceMatch > 0 {
-		return StagedTransaction{}, errfmt.New(errfmt.ExitInvariantViolation, "entry_already_matched", fmt.Sprintf("journal entry #%d is already matched to another item from this source", entry.EntryNumber), "", nil)
-	}
-
 	src, _, err := s.getSourceWithCipher(ctx, s.db.SQL, ent, st.SourceID)
 	if err != nil {
 		return StagedTransaction{}, err
@@ -1323,14 +1314,40 @@ func (s *Service) MatchStagedTransaction(ctx context.Context, actor auth.Actor, 
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	err = s.withTx(ctx, func(tx *sql.Tx) error {
-		upd := s.db.Rebind(`UPDATE staged_transactions SET status = 'matched', matched_entry_id = ?, updated_at = ?
+		// Claim the SQLite writer first. Defer the link so concurrent PostgreSQL
+		// matches don't both take a foreign-key lock and then try to upgrade it.
+		upd := s.db.Rebind(`UPDATE staged_transactions SET status = 'matched'
 			WHERE entity_id = ? AND id = ? AND status = ?`)
-		res, err := tx.ExecContext(ctx, upd, entryID, now, ent.ID, st.ID, st.Status)
+		res, err := tx.ExecContext(ctx, upd, ent.ID, st.ID, st.Status)
 		if err != nil {
 			return fmt.Errorf("mark staged matched: %w", err)
 		}
 		if err := s.checkStagedUpdate(ctx, tx, ent, st.ID, res); err != nil {
 			return err
+		}
+		if s.db.Dialect == store.DialectPostgres {
+			// Serialize with other matches and the reversal's foreign-key check.
+			lock := s.db.Rebind(`SELECT id FROM journal_entries WHERE entity_id = ? AND id = ? FOR UPDATE`)
+			if _, err := tx.ExecContext(ctx, lock, ent.ID, entryID); err != nil {
+				return fmt.Errorf("lock journal entry: %w", err)
+			}
+		}
+		check := s.db.Rebind(`SELECT
+			EXISTS (SELECT 1 FROM journal_entries WHERE entity_id = ? AND reverses_entry_id = ?),
+			EXISTS (SELECT 1 FROM staged_transactions WHERE entity_id = ? AND source_id = ? AND matched_entry_id = ?)`)
+		var reversed, matched bool
+		if err := tx.QueryRowContext(ctx, check, ent.ID, entryID, ent.ID, st.SourceID, entryID).Scan(&reversed, &matched); err != nil {
+			return fmt.Errorf("check staged match: %w", err)
+		}
+		if reversed {
+			return errfmt.New(errfmt.ExitInvariantViolation, "already_reversed", fmt.Sprintf("entry %s has already been reversed", entryID), "", nil)
+		}
+		if matched {
+			return errfmt.New(errfmt.ExitInvariantViolation, "entry_already_matched", fmt.Sprintf("journal entry #%d is already matched to another item from this source", entry.EntryNumber), "", nil)
+		}
+		link := s.db.Rebind(`UPDATE staged_transactions SET matched_entry_id = ?, updated_at = ? WHERE entity_id = ? AND id = ?`)
+		if _, err := tx.ExecContext(ctx, link, entryID, now, ent.ID, st.ID); err != nil {
+			return fmt.Errorf("link staged transaction: %w", err)
 		}
 		_, err = s.appendAuditTx(ctx, tx, actor, &ent.ID, "staged.match", "staged_transaction", st.ID, st, map[string]string{"matched_entry_id": entryID})
 		return err

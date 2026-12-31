@@ -302,3 +302,95 @@ func requireStagedConflict(t *testing.T, err error, code string) {
 		t.Errorf("expected %s, got %v", code, err)
 	}
 }
+
+func TestStagedMatchEntry(t *testing.T) {
+	for _, fx := range []dbFixture{{"sqlite", openSQLiteFixture}, {"postgres", openPostgresFixture}} {
+		t.Run(fx.name, func(t *testing.T) {
+			db := fx.open(t)
+			rng := rand.New(rand.NewPCG(5, 6))
+			for _, scenario := range []string{"already-reversed", "reverse-first", "match-first", "same-source"} {
+				t.Run(scenario, func(t *testing.T) {
+					checkStagedMatch(t, db, scenario, 1+rng.Int64N(100000))
+				})
+			}
+		})
+	}
+}
+
+func checkStagedMatch(t *testing.T, db *store.DB, scenario string, amount int64) {
+	ctx := t.Context()
+	svc := ledger.New(db)
+	owner := auth.LocalOwnerActor("jordan")
+	slug := scenario
+	src := createStagedSource(t, svc, owner, slug)
+	_, err := svc.IngestBatch(ctx, owner, slug, src.ID, []ledger.IngestRecord{
+		{ExternalID: "one", TransactionDate: "2026-01-11", AmountMinor: -amount, Currency: "USD"},
+		{ExternalID: "two", TransactionDate: "2026-01-11", AmountMinor: -amount, Currency: "USD"},
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := svc.ListStagedTransactions(ctx, owner, slug, "unmatched", 2)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("unmatched count=%d, err=%v", len(rows), err)
+	}
+	entry, err := svc.PostEntry(ctx, owner, slug, ledger.PostEntryInput{
+		EntryDate: "2026-01-11", Description: "Subscription",
+		Lines: []ledger.JournalLineInput{
+			{AccountCode: "6100", Direction: domain.DirectionDebit, AmountMinor: &amount, Currency: "USD"},
+			{AccountCode: "1000", Direction: domain.DirectionCredit, AmountMinor: &amount, Currency: "USD"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	match := func(client *ledger.Service, id string) error {
+		_, err := client.MatchStagedTransaction(ctx, owner, slug, id, entry.ID)
+		return err
+	}
+	reverse := func(client *ledger.Service) {
+		t.Helper()
+		if _, err := client.ReverseEntry(ctx, owner, slug, entry.ID, "", "recategorize"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := rows[0].ID, rows[1].ID
+	after := func(winner func()) *ledger.Service {
+		peer := *db
+		peer.SQL = sql.OpenDB(stagedConnector{db, winner})
+		t.Cleanup(func() { _ = peer.Close() })
+		return ledger.New(&peer)
+	}
+	matchFirst := func() {
+		if err := match(svc, first); err != nil {
+			t.Fatal(err)
+		}
+	}
+	switch scenario {
+	case "already-reversed":
+		reverse(svc)
+		requireStagedConflict(t, match(svc, first), "already_reversed")
+	case "reverse-first":
+		peer := after(func() { reverse(svc) })
+		requireStagedConflict(t, match(peer, first), "already_reversed")
+	case "match-first":
+		reverse(after(matchFirst))
+	case "same-source":
+		requireStagedConflict(t, match(after(matchFirst), second), "entry_already_matched")
+	}
+
+	rows, err = svc.ListStagedTransactions(ctx, owner, slug, "", 2)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("staged count=%d, err=%v", len(rows), err)
+	}
+	for _, row := range rows {
+		if scenario == "same-source" && row.ID == first {
+			if row.Status != "matched" || row.MatchedEntryID == nil || *row.MatchedEntryID != entry.ID {
+				t.Errorf("first match missing, status=%s link=%v", row.Status, row.MatchedEntryID)
+			}
+		} else if row.Status != "unmatched" || row.MatchedEntryID != nil {
+			t.Errorf("expected unlinked item, status=%s link=%v", row.Status, row.MatchedEntryID)
+		}
+	}
+}
