@@ -275,6 +275,13 @@ export function SettingsPage() {
     await refreshEntities().then(() => navigate(`/e/${encodeURIComponent(created.slug)}/home`), load);
   };
 
+  /** Reopening always starts from the default, never from an earlier `owner` or `all` choice. */
+  const closeTokenDrawer = () => {
+    setAddingToken(false);
+    setTokRole(settingsOptions.defaultToken.role);
+    setTokPack(settingsOptions.defaultToken.pack);
+  };
+
   const handleIssueToken = async () => {
     if (!tokLabel.trim()) return;
     const issued = await api.createToken({
@@ -283,10 +290,8 @@ export function SettingsPage() {
       pack: tokPack,
     });
     setNewlyIssued(issued);
-    setAddingToken(false);
+    closeTokenDrawer();
     setTokLabel('');
-    setTokRole(settingsOptions.defaultToken.role);
-    setTokPack(settingsOptions.defaultToken.pack);
     await load();
   };
 
@@ -839,13 +844,13 @@ export function SettingsPage() {
 
       <Drawer
         open={addingToken}
-        onClose={() => setAddingToken(false)}
+        onClose={closeTokenDrawer}
         title="Issue API key"
         icon={<IconKey size={18} />}
         size={480}
         footer={
           <>
-            <button type="button" className="btn" onClick={() => setAddingToken(false)}>Cancel</button>
+            <button type="button" className="btn" onClick={closeTokenDrawer}>Cancel</button>
             <button type="submit" form="obk-tok-form" className="btn btn-primary">Issue key</button>
           </>
         }
