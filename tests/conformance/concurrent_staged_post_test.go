@@ -3,6 +3,7 @@ package conformance_test
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -32,11 +33,9 @@ func TestConcurrentPostStagedTransaction(t *testing.T) {
 	}
 }
 
-func checkStagedPosts(t *testing.T, db, peer *store.DB) {
+func createStagedSource(t *testing.T, svc *ledger.Service, owner auth.Actor, slug string) ledger.Source {
+	t.Helper()
 	ctx := t.Context()
-	const slug = "example-studio"
-	owner := auth.LocalOwnerActor("jordan")
-	svc := ledger.New(db)
 	_, err := svc.CreateEntity(ctx, owner, ledger.CreateEntityInput{
 		Slug: slug, LegalName: "Example Studio, LLC", EntityType: domain.EntityTypeSMLLC,
 		TaxForm: domain.TaxFormScheduleC, DefaultBasis: domain.BasisCash, SeedDefaultChart: true,
@@ -50,6 +49,15 @@ func checkStagedPosts(t *testing.T, db, peer *store.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return src
+}
+
+func checkStagedPosts(t *testing.T, db, peer *store.DB) {
+	ctx := t.Context()
+	const slug = "example-studio"
+	owner := auth.LocalOwnerActor("jordan")
+	svc := ledger.New(db)
+	src := createStagedSource(t, svc, owner, slug)
 
 	checkState := func(id, status, entryID string, entries, keys int) {
 		t.Helper()
@@ -162,4 +170,135 @@ func raceStagedPosts(t *testing.T, db, peer *store.DB, owner auth.Actor, slug, i
 		t.Fatalf("expected one post and one already_posted, got %v and %v", a.err, b.err)
 	}
 	return a.entry.ID
+}
+
+// Let a second connection commit between the first caller's status read and
+// its transaction. Both calls use the real driver, in a fixed order without sleeps.
+type stagedConnector struct {
+	db          *store.DB
+	beforeBegin func()
+}
+
+func (c stagedConnector) Driver() driver.Driver { return c.db.SQL.Driver() }
+
+func (c stagedConnector) Connect(context.Context) (driver.Conn, error) {
+	conn, err := c.Driver().Open(c.db.DSN)
+	if err != nil {
+		return nil, err
+	}
+	return stagedConn{conn, c.beforeBegin}, nil
+}
+
+type stagedConn struct {
+	driver.Conn
+	beforeBegin func()
+}
+
+func (c stagedConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	c.beforeBegin()
+	return c.Conn.(driver.ConnBeginTx).BeginTx(ctx, opts)
+}
+
+func TestStagedReviewVsPost(t *testing.T) {
+	for _, fx := range []dbFixture{{"sqlite", openSQLiteFixture}, {"postgres", openPostgresFixture}} {
+		t.Run(fx.name, func(t *testing.T) {
+			db := fx.open(t)
+			svc := ledger.New(db)
+			const slug = "example-studio"
+			owner := auth.LocalOwnerActor("jordan")
+			src := createStagedSource(t, svc, owner, slug)
+			rng := rand.New(rand.NewPCG(3, 4))
+			checkRace := func(t *testing.T, winner, loser, code string) {
+				ctx := t.Context()
+				amount := 1 + rng.Int64N(100000)
+				_, err := svc.IngestBatch(ctx, owner, slug, src.ID, []ledger.IngestRecord{{
+					ExternalID: t.Name(), TransactionDate: "2026-01-11", AmountMinor: -amount, Currency: "USD",
+				}}, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				rows, err := svc.ListStagedTransactions(ctx, owner, slug, "unmatched", 2)
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("unmatched count=%d, err=%v", len(rows), err)
+				}
+				id := rows[0].ID
+				existing, err := svc.PostEntry(ctx, owner, slug, ledger.PostEntryInput{
+					EntryDate: "2026-01-11", Description: "Subscription",
+					Lines: []ledger.JournalLineInput{
+						{AccountCode: "6100", Direction: domain.DirectionDebit, AmountMinor: &amount, Currency: "USD"},
+						{AccountCode: "1000", Direction: domain.DirectionCredit, AmountMinor: &amount, Currency: "USD"},
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				apply := func(client *ledger.Service, action string) (string, error) {
+					switch action {
+					case "posted":
+						entry, err := client.PostStagedTransaction(ctx, owner, slug, id, "6100", "", "", "")
+						return entry.ID, err
+					case "matched":
+						_, err := client.MatchStagedTransaction(ctx, owner, slug, id, existing.ID)
+						return existing.ID, err
+					default:
+						_, err := client.IgnoreStagedTransaction(ctx, owner, slug, id, "duplicate")
+						return "", err
+					}
+				}
+				var link string
+				won := false
+				peer := *db
+				peer.SQL = sql.OpenDB(stagedConnector{db, func() {
+					won = true
+					link, err = apply(svc, winner)
+					if err != nil {
+						t.Fatalf("winner %s: %v", winner, err)
+					}
+				}})
+				defer peer.Close()
+				_, lost := apply(ledger.New(&peer), loser)
+				if !won {
+					t.Fatal("second caller never ran")
+				}
+				requireStagedConflict(t, lost, code)
+				if winner == "matched" {
+					_, err := apply(svc, "ignored")
+					requireStagedConflict(t, err, "already_posted")
+				}
+
+				var status, entryID string
+				var posts int
+				wantPosts := 0
+				if winner == "posted" {
+					wantPosts = 1
+				}
+				err = db.SQL.QueryRowContext(ctx, db.Rebind(`SELECT status, COALESCE(matched_entry_id, ''),
+						(SELECT COUNT(*) FROM journal_entries WHERE idempotency_key = ?)
+						FROM staged_transactions WHERE id = ?`), "staged:"+id, id).Scan(&status, &entryID, &posts)
+				if err != nil || status != winner || entryID != link || posts != wantPosts {
+					t.Fatalf("status=%s link=%q posts=%d, want %s link=%q, err=%v", status, entryID, posts, winner, link, err)
+				}
+			}
+
+			for _, tc := range []struct{ winner, loser, code string }{
+				{"posted", "matched", "already_posted"},
+				{"posted", "ignored", "already_posted"},
+				{"matched", "posted", "already_posted"},
+				{"ignored", "posted", "invalid_staged_status"},
+			} {
+				t.Run(tc.winner+"_before_"+tc.loser, func(t *testing.T) {
+					checkRace(t, tc.winner, tc.loser, tc.code)
+				})
+			}
+		})
+	}
+}
+
+func requireStagedConflict(t *testing.T, err error, code string) {
+	t.Helper()
+	var coded *errfmt.CodedError
+	if errfmt.CodeOf(err) != errfmt.ExitInvariantViolation || !errors.As(err, &coded) || coded.Code != code {
+		t.Errorf("expected %s, got %v", code, err)
+	}
 }
