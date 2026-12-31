@@ -21,6 +21,16 @@ import (
 	"github.com/voska/openbooks/internal/store"
 )
 
+func TestDryRunRefusalNamesCanonicalCommand(t *testing.T) {
+	const want = "dry_run_unsupported: books auth backup-key does not support --dry-run. Nothing was written."
+	for _, name := range []string{"backup-key", "export-key"} {
+		_, _, err := runCLI(t, "--dry-run", "auth", name)
+		if errfmt.CodeOf(err) != errfmt.ExitUsage || err.Error() != want {
+			t.Errorf("auth %s refusal: %v", name, err)
+		}
+	}
+}
+
 func TestDryRunEntries(t *testing.T) {
 	for _, mode := range []string{"sqlite", "http"} {
 		for _, flag := range []string{"--dry-run", "-n"} {
@@ -153,6 +163,17 @@ func testDryRunEntries(t *testing.T, remote bool, flag string) {
 	out, err = dry(append(reverse, "--date", "2026-12-05"), get, preview)
 	if err != nil || !strings.Contains(out, "2026-12-05") || !strings.Contains(out, "87.00") {
 		t.Errorf("dated reversal table: %v", err)
+	}
+	withoutDesc := slices.Concat(pair[:8], pair[10:])
+	out, err = dry(withoutDesc, from, to)
+	if err != nil || strings.Count(out, "Preview") != 2 || strings.Count(out, "Validation") != 2 || strings.Contains(out, "Total") {
+		t.Errorf("unchecked pair: %v\n%s", err, out)
+	}
+	unknown := slices.Clone(pair)
+	unknown[11] = "99999:3000.00"
+	out, err = dry(unknown, from, to)
+	if err != nil || !strings.Contains(out, "Validation") || strings.Count(out, "Total") != 2 {
+		t.Errorf("checked pair with unknown first account: %v\n%s", err, out)
 	}
 	bad := slices.Clone(pair)
 	bad[len(bad)-1] = "2500:1.00"
