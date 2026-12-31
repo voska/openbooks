@@ -10,6 +10,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -62,6 +63,8 @@ type Globals struct {
 	Err   io.Writer `kong:"-"`
 	In    io.Reader `kong:"-"`
 	Build BuildInfo `kong:"-"`
+
+	preferServer bool
 }
 
 // OutputOpts builds output.Options from the parsed global flags.
@@ -103,7 +106,11 @@ func (g *Globals) resolveTarget() (config.Profile, error) {
 	if err != nil {
 		return config.Profile{}, err
 	}
-	return config.ResolveTarget(cfg, g.Profile, g.DB, g.Server, g.Entity)
+	target, err := config.ResolveTarget(cfg, g.Profile, g.DB, g.Server, g.Entity)
+	if g.preferServer {
+		target.DB = ""
+	}
+	return target, err
 }
 
 func (g *Globals) resolvedToken(profileName string) string {
@@ -315,6 +322,14 @@ func (r *Root) Dispatch(kctx *kong.Context) error {
 		}
 		return errfmt.New(errfmt.ExitUsage, "dry_run_unsupported", fmt.Sprintf("books %s does not support --dry-run. Nothing was written.", name), "", nil)
 	}
+	// Kong fills both fields from the environment too. Only an explicit
+	// --server overrides an inherited database, and --db still wins a tie.
+	explicit := func(name string) bool {
+		return slices.ContainsFunc(kctx.Path, func(p *kong.Path) bool {
+			return p.Flag != nil && !p.Resolved && p.Flag.Name == name
+		})
+	}
+	r.preferServer = strings.TrimSpace(r.Server) != "" && explicit("server") && !explicit("db")
 	if err := kctx.Run(&r.Globals); err != nil {
 		return fmt.Errorf("%w", err)
 	}
