@@ -23,7 +23,6 @@ type settingsOptions struct {
 	EntityTypes  []settingsOption `json:"entityTypes"`
 	TaxForms     []settingsOption `json:"taxForms"`
 	TokenRoles   []domain.Role    `json:"tokenRoles"`
-	TokenPacks   []auth.PackName  `json:"tokenPacks"`
 	DefaultToken struct {
 		Role domain.Role   `json:"role"`
 		Pack auth.PackName `json:"pack"`
@@ -86,14 +85,23 @@ func TestSettingsDefaultTokenProposesWithoutPosting(t *testing.T) {
 func TestSettingsTokenChoicesAreAccepted(t *testing.T) {
 	ts, _, ownerToken := setupTestServer(t)
 	opts := loadSettingsOptions(t)
-	if !slices.Contains(opts.TokenRoles, opts.DefaultToken.Role) || !slices.Contains(opts.TokenPacks, opts.DefaultToken.Pack) {
+	// The page lists packs straight from the registry endpoint.
+	status, raw := doJSON(t, ts, http.MethodGet, "/v1/packs", "", nil, nil)
+	var registry struct {
+		Packs []auth.PackSpec `json:"packs"`
+	}
+	if status != http.StatusOK || json.Unmarshal(raw, &registry) != nil || len(registry.Packs) == 0 {
+		t.Fatalf("list packs got %d: %s", status, raw)
+	}
+	if !slices.Contains(opts.TokenRoles, opts.DefaultToken.Role) ||
+		!slices.ContainsFunc(registry.Packs, func(p auth.PackSpec) bool { return p.Key == opts.DefaultToken.Pack }) {
 		t.Errorf("default token %+v is not among the displayed choices", opts.DefaultToken)
 	}
 	for _, role := range opts.TokenRoles {
-		for _, pack := range opts.TokenPacks {
-			t.Run(fmt.Sprintf("%s/%s", role, pack), func(t *testing.T) {
+		for _, pack := range registry.Packs {
+			t.Run(fmt.Sprintf("%s/%s", role, pack.Key), func(t *testing.T) {
 				status, raw := doJSON(t, ts, http.MethodPost, "/v1/tokens", ownerToken, nil, auth.IssueTokenInput{
-					Label: "settings-choice", Role: role, Pack: pack,
+					Label: "settings-choice", Role: role, Pack: pack.Key,
 				})
 				if status != http.StatusCreated {
 					t.Fatalf("got %d: %s", status, raw)

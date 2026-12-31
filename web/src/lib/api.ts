@@ -197,6 +197,12 @@ export const api = {
     return request<{ tokens: TokenRecord[] }>('/v1/tokens').then((r) => r.tokens ?? []);
   },
 
+  listPacks(): Promise<string[]> {
+    return request<{ packs: Array<{ key: string }> }>('/v1/packs').then((r) =>
+      r.packs.map((p) => p.key),
+    );
+  },
+
   createToken(input: IssueTokenInput): Promise<IssuedToken> {
     return request<IssuedToken>('/v1/tokens', { method: 'POST', body: input });
   },

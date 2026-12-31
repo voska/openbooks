@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { AccountPicker } from '../components/AccountPicker';
 import { CopyButton } from '../components/CopyButton';
@@ -27,6 +27,51 @@ import type {
 } from '../lib/types';
 
 type SettingsSection = 'sources' | 'rules' | 'dimensions' | 'companies' | 'tokens';
+
+interface DrawerFormProps {
+  id: string;
+  /** Rejections are shown inside this form, so the drawer stays open with its values. */
+  onSubmit: () => Promise<void>;
+  errorFallback: string;
+  /** Current field values; changing any of them clears the error. */
+  values: string[];
+  children: ReactNode;
+}
+
+/** Drawer unmounts its children on close, which also drops the error. */
+function DrawerForm({ id, onSubmit, errorFallback, values, children }: DrawerFormProps) {
+  const [error, setError] = useState<string | null>(null);
+  const valuesKey = JSON.stringify(values);
+
+  useEffect(() => setError(null), [valuesKey]);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await onSubmit();
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? [err.detail, err.hint].filter(Boolean).join('. ') : errorFallback,
+      );
+    }
+  };
+
+  return (
+    <form
+      id={id}
+      onSubmit={(e) => void handleSubmit(e)}
+      style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+    >
+      {error && (
+        <div className="notice notice-danger" role="alert">
+          {error}
+        </div>
+      )}
+      {children}
+    </form>
+  );
+}
 
 export function SettingsPage() {
   const { entity: entitySlug = '', section: rawSection = 'sources' } = useParams<{
@@ -77,6 +122,7 @@ export function SettingsPage() {
   const [tokLabel, setTokLabel] = useState('');
   const [tokRole, setTokRole] = useState(settingsOptions.defaultToken.role);
   const [tokPack, setTokPack] = useState(settingsOptions.defaultToken.pack);
+  const [packs, setPacks] = useState([settingsOptions.defaultToken.pack]);
   const [newlyIssued, setNewlyIssued] = useState<IssuedToken | null>(null);
 
   const [addingDim, setAddingDim] = useState(false);
@@ -155,8 +201,9 @@ export function SettingsPage() {
       } else if (section === 'companies') {
         await refreshEntities();
       } else if (section === 'tokens') {
-        const toks = await api.listTokens();
+        const [toks, registeredPacks] = await Promise.all([api.listTokens(), api.listPacks()]);
         setTokens(toks);
+        setPacks(registeredPacks);
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : 'Failed to load settings');
@@ -184,85 +231,63 @@ export function SettingsPage() {
     }
   };
 
-  const handleCreateSource = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleCreateSource = async () => {
     if (!srcName.trim() || !srcAccount) return;
-    setError(null);
-    try {
-      await api.createSource(entitySlug, {
-        name: srcName.trim(),
-        adapter: srcAdapter,
-        ledger_account_code: srcAccount,
-      });
-      setAddingSource(false);
-      setSrcName('');
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.detail : 'Could not add source');
-    }
+    await api.createSource(entitySlug, {
+      name: srcName.trim(),
+      adapter: srcAdapter,
+      ledger_account_code: srcAccount,
+    });
+    setAddingSource(false);
+    setSrcName('');
+    await load();
   };
 
-  const handleCreateRule = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleCreateRule = async () => {
     if (!ruleName.trim() || !rulePattern.trim() || !ruleAccount) return;
-    setError(null);
-    try {
-      await api.createRule(entitySlug, {
-        name: ruleName.trim(),
-        match_counterparty: rulePattern.trim(),
-        direction: ruleDir,
-        target_account_code: ruleAccount,
-      });
-      setAddingRule(false);
-      setRuleName('');
-      setRulePattern('');
-      setRuleAccount('');
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.detail : 'Could not create rule');
-    }
+    await api.createRule(entitySlug, {
+      name: ruleName.trim(),
+      match_counterparty: rulePattern.trim(),
+      direction: ruleDir,
+      target_account_code: ruleAccount,
+    });
+    setAddingRule(false);
+    setRuleName('');
+    setRulePattern('');
+    setRuleAccount('');
+    await load();
   };
 
-  const handleCreateEntity = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleCreateEntity = async () => {
     if (!entSlug.trim() || !entName.trim()) return;
-    setError(null);
-    try {
-      const created = await api.createEntity({
-        slug: entSlug.trim().toLowerCase(),
-        legal_name: entName.trim(),
-        entity_type: entType,
-        tax_form: entTaxForm,
-        default_basis: entBasis,
-        seed_default_chart: true,
-      });
-      setAddingEntity(false);
-      setEntSlug('');
-      setEntName('');
-      await refreshEntities();
-      navigate(`/e/${encodeURIComponent(created.slug)}/home`);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.detail : 'Could not create company');
-    }
+    const created = await api.createEntity({
+      slug: entSlug.trim().toLowerCase(),
+      legal_name: entName.trim(),
+      entity_type: entType,
+      tax_form: entTaxForm,
+      default_basis: entBasis,
+      seed_default_chart: true,
+    });
+    setAddingEntity(false);
+    setEntSlug('');
+    setEntName('');
+    // The company exists by now, so a failed refresh belongs to the page, not the form.
+    await refreshEntities().then(() => navigate(`/e/${encodeURIComponent(created.slug)}/home`), load);
   };
 
-  const handleIssueToken = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleIssueToken = async () => {
     if (!tokLabel.trim()) return;
-    setError(null);
-    try {
-      const issued = await api.createToken({
-        label: tokLabel.trim(),
-        role: tokRole,
-        pack: tokPack,
-      });
-      setNewlyIssued(issued);
-      setAddingToken(false);
-      setTokLabel('');
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.detail : 'Could not issue token');
-    }
+    const issued = await api.createToken({
+      label: tokLabel.trim(),
+      role: tokRole,
+      pack: tokPack,
+    });
+    setNewlyIssued(issued);
+    setAddingToken(false);
+    setTokLabel('');
+    setTokRole(settingsOptions.defaultToken.role);
+    setTokPack(settingsOptions.defaultToken.pack);
+    await load();
   };
 
   const handleRevokeToken = async (id: string) => {
@@ -275,23 +300,17 @@ export function SettingsPage() {
     }
   };
 
-  const handleCreateDimension = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleCreateDimension = async () => {
     if (!dimSlug.trim() || !dimName.trim()) return;
-    setError(null);
-    try {
-      await api.createDimension(entitySlug, {
-        slug: dimSlug.trim().toLowerCase(),
-        name: dimName.trim(),
-      });
-      setAddingDim(false);
-      setDimSlug('');
-      setDimName('');
-      setNotice(`Created dimension "${dimName.trim()}".`);
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.detail : 'Could not create dimension');
-    }
+    await api.createDimension(entitySlug, {
+      slug: dimSlug.trim().toLowerCase(),
+      name: dimName.trim(),
+    });
+    setAddingDim(false);
+    setDimSlug('');
+    setDimName('');
+    setNotice(`Created dimension "${dimName.trim()}".`);
+    await load();
   };
 
   const handleAddDimensionValue = async (e: FormEvent, slug: string) => {
@@ -709,7 +728,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <form id="obk-src-form" onSubmit={handleCreateSource} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <DrawerForm id="obk-src-form" onSubmit={handleCreateSource} errorFallback="Could not add source" values={[srcName, srcAdapter, srcAccount]}>
           <div className="field">
             <label className="field-label">Name</label>
             <input className="input" required placeholder="mercury-checking" value={srcName} onChange={(e) => setSrcName(e.target.value)} />
@@ -728,7 +747,7 @@ export function SettingsPage() {
             <label className="field-label">Ledger account</label>
             <AccountPicker accounts={accounts} value={srcAccount} onChange={setSrcAccount} />
           </div>
-        </form>
+        </DrawerForm>
       </Drawer>
 
       <Drawer
@@ -744,7 +763,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <form id="obk-rule-form" onSubmit={handleCreateRule} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <DrawerForm id="obk-rule-form" onSubmit={handleCreateRule} errorFallback="Could not create rule" values={[ruleName, rulePattern, ruleDir, ruleAccount]}>
           <div className="field">
             <label className="field-label">Rule name</label>
             <input className="input" required placeholder="AWS hosting" value={ruleName} onChange={(e) => setRuleName(e.target.value)} />
@@ -765,7 +784,7 @@ export function SettingsPage() {
             <label className="field-label">Category</label>
             <AccountPicker accounts={accounts} value={ruleAccount} onChange={setRuleAccount} />
           </div>
-        </form>
+        </DrawerForm>
       </Drawer>
 
       <Drawer
@@ -781,7 +800,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <form id="obk-ent-form" onSubmit={handleCreateEntity} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <DrawerForm id="obk-ent-form" onSubmit={handleCreateEntity} errorFallback="Could not create company" values={[entSlug, entName, entType, entTaxForm, entBasis]}>
           <div className="field">
             <label className="field-label">Legal name</label>
             <input className="input" required placeholder="Northwind Advisory, LLC" value={entName} onChange={(e) => setEntName(e.target.value)} />
@@ -815,7 +834,7 @@ export function SettingsPage() {
               <option value="accrual">Accrual</option>
             </select>
           </div>
-        </form>
+        </DrawerForm>
       </Drawer>
 
       <Drawer
@@ -831,7 +850,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <form id="obk-tok-form" onSubmit={handleIssueToken} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <DrawerForm id="obk-tok-form" onSubmit={handleIssueToken} errorFallback="Could not issue token" values={[tokLabel, tokRole, tokPack]}>
           <div className="field">
             <label className="field-label">Label</label>
             <input className="input" required placeholder="claude-bookkeeper" value={tokLabel} onChange={(e) => setTokLabel(e.target.value)} />
@@ -847,12 +866,12 @@ export function SettingsPage() {
           <div className="field">
             <label className="field-label">Permission pack</label>
             <select className="select" value={tokPack} onChange={(e) => setTokPack(e.target.value)}>
-              {settingsOptions.tokenPacks.map((pack) => (
+              {packs.map((pack) => (
                 <option key={pack} value={pack}>{pack}</option>
               ))}
             </select>
           </div>
-        </form>
+        </DrawerForm>
       </Drawer>
 
       <Drawer
@@ -869,7 +888,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <form id="obk-dim-form" onSubmit={handleCreateDimension} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <DrawerForm id="obk-dim-form" onSubmit={handleCreateDimension} errorFallback="Could not create dimension" values={[dimSlug, dimName]}>
           <div className="field">
             <label className="field-label">Name</label>
             <input
@@ -900,7 +919,7 @@ export function SettingsPage() {
               onChange={(e) => setDimSlug(e.target.value)}
             />
           </div>
-        </form>
+        </DrawerForm>
       </Drawer>
     </div>
   );
