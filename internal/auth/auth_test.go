@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -137,15 +138,30 @@ func TestRBACPacksAndTokenStore(t *testing.T) {
 }
 
 func TestRBACPackDescriptionsMatchGrantedPermissions(t *testing.T) {
-	descriptions := make(map[auth.PackName]string)
+	packs := make(map[auth.PackName]auth.PackSpec)
 	for _, pack := range auth.AllPacks() {
-		descriptions[pack.Key] = pack.Description
+		packs[pack.Key] = pack
 	}
 
-	if got, want := descriptions[auth.PackARAutomation], "Read journal entries and reports. Post any journal entry unless it is marked as adjusting. Cannot modify periods or tokens."; got != want {
-		t.Errorf("ar-automation description = %q, want %q", got, want)
+	check := func(pack auth.PackSpec, perm auth.Permission, granted bool, claim string) {
+		t.Helper()
+		if slices.Contains(pack.Permissions, perm) != granted || !strings.Contains(pack.Description, claim) {
+			t.Errorf("%s: expected %s=%t and disclosure %q, got %+v", pack.Key, perm, granted, claim, pack)
+		}
 	}
-	if got, want := descriptions[auth.PackTaxPreparation], "Read books, reports, reconciliations, and tax exports. Post only entries marked as adjusting on any date outside hard-closed periods. Reveal and export TINs."; got != want {
-		t.Errorf("tax-preparation description = %q, want %q", got, want)
-	}
+
+	ar := packs[auth.PackARAutomation]
+	check(ar, auth.PermEntryPost, true, "Post any journal entry")
+	check(ar, auth.PermEntryPostAdjusting, false, "unless it is marked as adjusting")
+	check(ar, auth.PermEntryPost, true, "Match or ignore bank-feed transactions")
+	check(ar, auth.PermAttachmentRead, true, "all attachments")
+	check(ar, auth.PermAttachmentWrite, true, "Upload, link and unlink")
+	check(ar, auth.PermPeriodLock, false, "Cannot modify periods")
+	check(ar, auth.PermPeriodReopen, false, "Cannot modify periods")
+	check(ar, auth.PermTokenManage, false, "or tokens")
+
+	tax := packs[auth.PackTaxPreparation]
+	check(tax, auth.PermEntryPost, false, "Post only entries marked as adjusting")
+	check(tax, auth.PermEntryPostAdjusting, true, "any date outside hard-closed periods")
+	check(tax, auth.PermExportTIN, true, "TINs")
 }
