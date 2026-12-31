@@ -44,6 +44,33 @@ type ProfitAndLossReport struct {
 	NetIncome        domain.MoneyDisplay    `json:"net_income"`
 }
 
+// MonthlyProfitBucket holds one calendar month's deterministic revenue, total expenses (COGS + OpEx),
+// net income, and period-close state.
+type MonthlyProfitBucket struct {
+	Month     string              `json:"month"`     // YYYY-MM
+	FromDate  string              `json:"from_date"` // YYYY-MM-DD
+	ToDate    string              `json:"to_date"`   // YYYY-MM-DD
+	Revenue   domain.MoneyDisplay `json:"revenue"`
+	Expenses  domain.MoneyDisplay `json:"expenses"`
+	NetIncome domain.MoneyDisplay `json:"net_income"`
+	Closed    bool                `json:"closed"`
+}
+
+// MonthlyProfitReport returns a chronologically ordered monthly P&L series plus exact totals
+// and active period-close boundary.
+type MonthlyProfitReport struct {
+	EntitySlug        string                 `json:"entity_slug"`
+	FromDate          string                 `json:"from_date"`
+	ToDate            string                 `json:"to_date"`
+	Basis             domain.AccountingBasis `json:"basis"`
+	Currency          domain.Currency        `json:"currency"`
+	ClosedThroughDate *string                `json:"closed_through_date,omitempty"`
+	TotalRevenue      domain.MoneyDisplay    `json:"total_revenue"`
+	TotalExpenses     domain.MoneyDisplay    `json:"total_expenses"`
+	NetIncome         domain.MoneyDisplay    `json:"net_income"`
+	Months            []MonthlyProfitBucket  `json:"months"`
+}
+
 // BalanceSheetReport presents Assets, Liabilities, and Equity (including cumulative Net Income)
 // proving Assets == Liabilities + Equity to the exact cent.
 type BalanceSheetReport struct {
@@ -79,6 +106,7 @@ type CashFlowReport struct {
 
 // GeneralLedgerRow is one chronological posting line with account running balance.
 type GeneralLedgerRow struct {
+	LineID         string              `json:"line_id"`
 	EntryID        string              `json:"entry_id"`
 	EntryNumber    int64               `json:"entry_number"`
 	EntryDate      string              `json:"entry_date"`
@@ -375,6 +403,118 @@ func (s *Service) ProfitAndLoss(ctx context.Context, actor auth.Actor, entitySlu
 	return rep, nil
 }
 
+// MonthlyProfitAndLoss computes a deterministic calendar-month series of Revenue, total Expenses
+// (COGS + Operating Expenses), Net Income, and active period-close flags over [fromDate, toDate].
+func (s *Service) MonthlyProfitAndLoss(ctx context.Context, actor auth.Actor, entitySlug, fromDate, toDate string, basis domain.AccountingBasis, excludeAdjusting bool) (MonthlyProfitReport, error) {
+	if err := actor.Authorize(auth.PermReportRead, entitySlug); err != nil {
+		return MonthlyProfitReport{}, err
+	}
+	ent, err := s.getEntityBySlug(ctx, s.db.SQL, entitySlug)
+	if err != nil {
+		return MonthlyProfitReport{}, err
+	}
+	if _, err := domain.ParseDate(fromDate); err != nil {
+		return MonthlyProfitReport{}, errfmt.New(errfmt.ExitUsage, "invalid_date", "from_date: "+err.Error(), "", err)
+	}
+	if _, err := domain.ParseDate(toDate); err != nil {
+		return MonthlyProfitReport{}, errfmt.New(errfmt.ExitUsage, "invalid_date", "to_date: "+err.Error(), "", err)
+	}
+	if fromDate > toDate {
+		return MonthlyProfitReport{}, errfmt.New(errfmt.ExitUsage, "invalid_date_range", "from_date must be <= to_date", "", nil)
+	}
+	if basis == "" {
+		basis = ent.DefaultBasis
+	}
+	if !basis.Valid() {
+		return MonthlyProfitReport{}, errfmt.New(errfmt.ExitUsage, "invalid_basis", fmt.Sprintf("invalid basis %q", basis), "", nil)
+	}
+
+	startT, err := time.Parse("2006-01-02", fromDate)
+	if err != nil {
+		return MonthlyProfitReport{}, fmt.Errorf("parse from_date: %w", err)
+	}
+	endT, err := time.Parse("2006-01-02", toDate)
+	if err != nil {
+		return MonthlyProfitReport{}, fmt.Errorf("parse to_date: %w", err)
+	}
+	monthSpan := (endT.Year()-startT.Year())*12 + int(endT.Month()-startT.Month()) + 1
+	if monthSpan > 36 {
+		return MonthlyProfitReport{}, errfmt.New(errfmt.ExitUsage, "date_range_too_large", "monthly P&L supports at most 36 months per request", "", nil)
+	}
+
+	// Determine highest active period lock boundary for closed-month indicator.
+	var closedThrough string
+	lockQ := s.db.Rebind(`SELECT COALESCE(MAX(lock_through_date), '') FROM period_locks WHERE entity_id = ? AND reopened_at IS NULL`)
+	if err := s.db.SQL.QueryRowContext(ctx, lockQ, ent.ID).Scan(&closedThrough); err != nil {
+		return MonthlyProfitReport{}, fmt.Errorf("query period locks: %w", err)
+	}
+
+	var closedPtr *string
+	if closedThrough != "" {
+		closedPtr = &closedThrough
+	}
+
+	months := make([]MonthlyProfitBucket, 0, monthSpan)
+	var totRev, totExp, totNet int64
+
+	curYear, curMonth := startT.Year(), startT.Month()
+	for i := 0; i < monthSpan; i++ {
+		firstOfMonth := time.Date(curYear, curMonth, 1, 0, 0, 0, 0, time.UTC)
+		lastOfMonth := firstOfMonth.AddDate(0, 1, -1)
+
+		mFrom := firstOfMonth.Format("2006-01-02")
+		if mFrom < fromDate {
+			mFrom = fromDate
+		}
+		mEndStr := lastOfMonth.Format("2006-01-02")
+		mTo := mEndStr
+		if mTo > toDate {
+			mTo = toDate
+		}
+
+		rep, err := s.ProfitAndLoss(ctx, actor, entitySlug, mFrom, mTo, basis, excludeAdjusting)
+		if err != nil {
+			return MonthlyProfitReport{}, err
+		}
+		expMinor := rep.TotalCOGS.AmountMinor + rep.TotalExpenses.AmountMinor
+		expDisp, _ := (domain.Money{AmountMinor: expMinor, Currency: ent.FunctionalCurrency}).Display()
+
+		totRev += rep.TotalRevenue.AmountMinor
+		totExp += expMinor
+		totNet += rep.NetIncome.AmountMinor
+
+		months = append(months, MonthlyProfitBucket{
+			Month:     firstOfMonth.Format("2006-01"),
+			FromDate:  mFrom,
+			ToDate:    mTo,
+			Revenue:   rep.TotalRevenue,
+			Expenses:  expDisp,
+			NetIncome: rep.NetIncome,
+			Closed:    closedThrough != "" && mEndStr <= closedThrough,
+		})
+
+		nextM := firstOfMonth.AddDate(0, 1, 0)
+		curYear, curMonth = nextM.Year(), nextM.Month()
+	}
+
+	totRevDisp, _ := (domain.Money{AmountMinor: totRev, Currency: ent.FunctionalCurrency}).Display()
+	totExpDisp, _ := (domain.Money{AmountMinor: totExp, Currency: ent.FunctionalCurrency}).Display()
+	totNetDisp, _ := (domain.Money{AmountMinor: totNet, Currency: ent.FunctionalCurrency}).Display()
+
+	return MonthlyProfitReport{
+		EntitySlug:        ent.Slug,
+		FromDate:          fromDate,
+		ToDate:            toDate,
+		Basis:             basis,
+		Currency:          ent.FunctionalCurrency,
+		ClosedThroughDate: closedPtr,
+		TotalRevenue:      totRevDisp,
+		TotalExpenses:     totExpDisp,
+		NetIncome:         totNetDisp,
+		Months:            months,
+	}, nil
+}
+
 // BalanceSheet computes a point-in-time Balance Sheet proving Assets == Liabilities + Equity.
 func (s *Service) BalanceSheet(ctx context.Context, actor auth.Actor, entitySlug, asOfDate string) (BalanceSheetReport, error) {
 	if err := actor.Authorize(auth.PermReportRead, entitySlug); err != nil {
@@ -525,7 +665,7 @@ func (s *Service) GeneralLedger(ctx context.Context, actor auth.Actor, entitySlu
 		return nil, err
 	}
 
-	q := `SELECT je.id, je.entry_number, je.entry_date, je.entry_kind, je.is_adjusting, je.description, je.reference,
+	q := `SELECT jl.id, je.id, je.entry_number, je.entry_date, je.entry_kind, je.is_adjusting, je.description, je.reference,
 		a.code, a.name, a.account_type, jl.direction, jl.currency, jl.amount_minor, jl.fx_rate_nanos,
 		jl.functional_amount_minor, jl.memo, jl.reconciliation_id
 		FROM journal_lines jl
@@ -565,7 +705,7 @@ func (s *Service) GeneralLedger(ctx context.Context, actor auth.Actor, entitySlu
 			ref, memo, reconID        sql.NullString
 		)
 		if err := rows.Scan(
-			&r.EntryID, &r.EntryNumber, &r.EntryDate, &kindStr, &isAdj, &r.Description, &ref,
+			&r.LineID, &r.EntryID, &r.EntryNumber, &r.EntryDate, &kindStr, &isAdj, &r.Description, &ref,
 			&r.AccountCode, &r.AccountName, &aTypeStr, &dirStr, &ccyStr, &natM, &fxNanos,
 			&fnM, &memo, &reconID,
 		); err != nil {

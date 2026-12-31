@@ -81,7 +81,7 @@ If QuickBooks were designed from scratch today for developers, AI agents, and CP
 | **Payroll *Execution & Tax Compliance*** (ACH direct deposit, 50-state W-4/withholding tables, W-2/941/SUTA filing) | **EXPLICIT NON-GOAL** | Heavily regulated money-transmission + 50-state tax-table domain; use Gusto/Rippling and import journals. |
 | **1099-NEC / 1099-MISC Preparation & CPA Worksheet** (versioned by tax year: 2025 `$600`, 2026 `$2,000` OBBBA) | **IN (v1)** | Tracks vendor W-9/TIN (encrypted/protected), excludes card/Stripe/1099-K settlements, outputs CPA & e-file CSVs. **Direct IRS FIRE/IRIS e-filing is OUT.** |
 | **Physical Perpetual Inventory (FIFO/LIFO/Avg Cost Lot Valuation, Warehouses, BOM)** | **EXPLICIT NON-GOAL (v1)** *(Optional Phase 3 module)* | Not needed by any of the example companies; FIFO backdating/cost-layer recalculation is a notorious complexity sink. v1 ships `items` (`service`, `non_inventory`) only. |
-| **Built-in Web UI / Mobile App** | **EXPLICIT NON-GOAL (Core Repo)** | Core ships **API + CLI + MCP** (+ OpenAPI Scalar/Swagger docs & optional minimal local Plaid Link HTML callback page). UI skins live in separate repos/packages consuming the public OpenAPI contract. |
+| **Built-in Web UI** | **IN (v1.1 — Embedded SPA)** | Single-binary embedded React SPA (`internal/webui`, `//go:embed`) served at `/` directly over `/v1/*` with `--ui-dir`, `--ui-css`, `--no-ui`, and `--cors-origin` overrides. Includes Home (Cash, AR/AP, monthly Profit chart, and Needs you queue), Inbox (Bank review & Agent proposals), Transactions (All activity, Journal entries, Reimbursements, Receipts), Invoices & Bills, Contacts, Reports, Accounting (Chart of Accounts, Schedules, Close & Audit), and Settings. |
 | **IRS Tax Return Preparation / E-Filing (1040, 1120, 1120-S, 1065)** | **EXPLICIT NON-GOAL** | `books` produces tax-line-mapped Trial Balances & audit packets; CPAs and tax software file returns. |
 
 ### 3.3 Why Payroll Execution Is Out — and How Payroll Accounting Works In
@@ -157,7 +157,7 @@ flowchart TB
     --blobs "s3://example-books-blobs" \
     --bind "0.0.0.0:8080"
   # Remote CLI client points at server seamlessly:
-  books auth login --server https://books.example.com
+  books login https://books.example.com
   books report pnl --entity example-studio --from 2026-01-01 --to 2026-12-31 --json
   ```
 - **No external job queue:** Background tasks (scheduled bank sync, recurring journals, rev-rec schedule posting, daily FX rate fetch) run inside `books serve` via a DB-backed advisory lease table (`scheduled_jobs` + `job_leases` — works identically in SQLite and Postgres, horizontal-safe across K8s replicas via `SELECT ... FOR UPDATE SKIP LOCKED` on Postgres).
@@ -173,7 +173,7 @@ flowchart TB
      - **Intercompany Balance Elimination:** Zeroes paired `Due To` / `Due From` balances (and alerts on any out-of-balance in-transit delta!).
      - **Intercompany Revenue/Expense Elimination:** Zeroes internal management fees/charges so consolidated revenue isn't double-counted.
      - **FX Translation (CTA) & Minority Interest (NCI):** If a subsidiary uses another functional currency (e.g., EUR), translates P&L at average rate / BS at closing rate with difference to `Equity: CTA`; if `ownership_bps < 10000`, splits NCI (for 100%-owned subsidiaries like Example Services, NCI = `$0.00`).
-  4. **4-Column CPA Consolidating Workpaper (`books group report --parent example-holdings --eliminate`):** Outputs `Parent | Subsidiary | Eliminations | Consolidated` — the exact format US CPAs need for Consolidated Form 1120 (Form 851) or disregarded-SMLLC rollups.
+  4. **4-Column CPA Consolidating Workpaper (`books group trial-balance --parent example-holdings --eliminate`):** Outputs `Parent | Subsidiary | Eliminations | Consolidated` — the exact format US CPAs need for Consolidated Form 1120 (Form 851) or disregarded-SMLLC rollups.
 - **Rejected alternative:** One SQLite file per company breaks cleanly on Postgres, prevents atomic intercompany transactions & eliminations, and recreates SlowBooks' `"This server serves one company"` API limitation.
 
 ### 4.4 Single-Source-of-Truth Type Safety (DRY / KISS)

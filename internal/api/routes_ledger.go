@@ -289,28 +289,32 @@ func (s *Server) registerEntryAndProposalRoutes() {
 		Entity string `path:"entity"`
 		From   string `query:"from" doc:"Start date YYYY-MM-DD (inclusive)"`
 		To     string `query:"to" doc:"End date YYYY-MM-DD (inclusive)"`
+		Q      string `query:"q" doc:"Case-insensitive text search across description, reference, memo, account code/name, or entry number"`
+		Cursor string `query:"cursor" doc:"Opaque pagination cursor from a previous response"`
 		Limit  int    `query:"limit" default:"50" minimum:"1" maximum:"500"`
 	}
 	type listEntriesResp struct {
-		Body struct {
-			Entries []ledger.JournalEntry `json:"entries"`
-		}
+		Body ledger.EntryListPage
 	}
 	huma.Register(s.humaAPI, huma.Operation{
 		OperationID: "list-entries",
 		Method:      http.MethodGet,
 		Path:        "/v1/entities/{entity}/entries",
-		Summary:     "List journal entries for an entity",
+		Summary:     "List journal entries for an entity with search and cursor pagination",
 		Tags:        []string{"Journal Entries"},
 		Security:    bearerSecurity,
 	}, func(ctx context.Context, in *listEntriesReq) (*listEntriesResp, error) {
-		list, err := s.svc.ListEntries(ctx, actorFromCtx(ctx), in.Entity, in.From, in.To, in.Limit)
+		page, err := s.svc.ListEntriesPage(ctx, actorFromCtx(ctx), in.Entity, ledger.EntryListQuery{
+			FromDate: in.From,
+			ToDate:   in.To,
+			Search:   in.Q,
+			Cursor:   in.Cursor,
+			Limit:    in.Limit,
+		})
 		if err != nil {
 			return nil, mapError(err)
 		}
-		resp := &listEntriesResp{}
-		resp.Body.Entries = list
-		return resp, nil
+		return &listEntriesResp{Body: page}, nil
 	})
 
 	type getEntryReq struct {

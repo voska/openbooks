@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/voska/openbooks/internal/adapters"
 	"github.com/voska/openbooks/internal/auth"
+	"github.com/voska/openbooks/internal/domain"
+	"github.com/voska/openbooks/internal/errfmt"
 	"github.com/voska/openbooks/internal/ledger"
 )
 
@@ -22,12 +25,24 @@ func (s *Server) registerMilestone2Routes() {
 	s.registerExpenseClaimRoutes()
 }
 
+func decodeUTF8Header(raw string) string {
+	const prefix = "UTF-8''"
+	if !strings.HasPrefix(raw, prefix) {
+		return raw
+	}
+	decoded, err := url.PathUnescape(strings.TrimPrefix(raw, prefix))
+	if err != nil {
+		return raw
+	}
+	return decoded
+}
+
 func (s *Server) registerAttachmentRoutes() {
 	type uploadAttReq struct {
 		Entity        string `path:"entity"`
-		Filename      string `header:"X-Filename" doc:"Original filename (e.g., receipt.pdf)"`
+		Filename      string `header:"X-Filename" doc:"Original filename (e.g., receipt.pdf; supports UTF-8'' percent-encoding)"`
 		ContentType   string `header:"Content-Type" doc:"MIME type of uploaded bytes"`
-		ExtractedText string `header:"X-Extracted-Text" doc:"Optional pre-extracted OCR text"`
+		ExtractedText string `header:"X-Extracted-Text" doc:"Optional pre-extracted OCR text (supports UTF-8'' percent-encoding)"`
 		RawBody       []byte
 	}
 	huma.Register(s.humaAPI, huma.Operation{
@@ -39,11 +54,12 @@ func (s *Server) registerAttachmentRoutes() {
 		Tags:          []string{"Attachments"},
 		Security:      bearerSecurity,
 	}, func(ctx context.Context, in *uploadAttReq) (*struct{ Body ledger.Attachment }, error) {
-		name := in.Filename
+		name := decodeUTF8Header(in.Filename)
 		if name == "" {
 			name = "attachment.bin"
 		}
-		att, err := s.svc.UploadAttachment(ctx, actorFromCtx(ctx), in.Entity, name, in.ContentType, in.ExtractedText, bytes.NewReader(in.RawBody))
+		extracted := decodeUTF8Header(in.ExtractedText)
+		att, err := s.svc.UploadAttachment(ctx, actorFromCtx(ctx), in.Entity, name, in.ContentType, extracted, bytes.NewReader(in.RawBody))
 		if err != nil {
 			return nil, mapError(err)
 		}
@@ -109,6 +125,7 @@ func (s *Server) registerAttachmentRoutes() {
 		}
 		defer func() { _ = rc.Close() }()
 		w.Header().Set("Content-Type", att.MIMEType)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("ETag", fmt.Sprintf("%q", att.SHA256))
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", att.OriginalFilename))
 		_, _ = io.Copy(w, rc)
@@ -252,6 +269,51 @@ func (s *Server) registerSourceAndQueueRoutes() {
 		return &struct{ Body ledger.SyncSummary }{Body: sum}, nil
 	})
 
+	type parseStatementReq struct {
+		Entity string `path:"entity"`
+		Body   struct {
+			Filename string          `json:"filename"`
+			Content  string          `json:"content"`
+			Currency domain.Currency `json:"currency,omitempty"`
+		}
+	}
+	type parseStatementResp struct {
+		Body struct {
+			Records []ledger.IngestRecord `json:"records"`
+		}
+	}
+	huma.Register(s.humaAPI, huma.Operation{
+		OperationID: "parse-statement",
+		Method:      http.MethodPost,
+		Path:        "/v1/entities/{entity}/statements/parse",
+		Summary:     "Parse a CSV, OFX, QFX, or QBO bank statement into normalized ingest records for preview before import",
+		Tags:        []string{"Ingestion"},
+		Security:    bearerSecurity,
+	}, func(ctx context.Context, in *parseStatementReq) (*parseStatementResp, error) {
+		actor := actorFromCtx(ctx)
+		if err := actor.Authorize(auth.PermSourceSync, in.Entity); err != nil {
+			return nil, mapError(err)
+		}
+		ent, err := s.svc.GetEntity(ctx, actor, in.Entity)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		if len(in.Body.Content) > 10*1024*1024 {
+			return nil, mapError(errfmt.New(errfmt.ExitUsage, "statement_too_large", "statement file exceeds 10 MiB limit", "", nil))
+		}
+		ccy := in.Body.Currency
+		if ccy == "" {
+			ccy = ent.FunctionalCurrency
+		}
+		recs, err := adapters.ParseStatement([]byte(in.Body.Content), in.Body.Filename, ccy)
+		if err != nil {
+			return nil, mapError(errfmt.New(errfmt.ExitUsage, "statement_parse_failed", err.Error(), "Upload a standard CSV, OFX, QFX, or QBO statement export.", err))
+		}
+		resp := &parseStatementResp{}
+		resp.Body.Records = recs
+		return resp, nil
+	})
+
 	type syncSourceReq struct {
 		Entity string `path:"entity"`
 		ID     string `path:"id"`
@@ -324,30 +386,76 @@ func (s *Server) registerSourceAndQueueRoutes() {
 	})
 
 	type listStagedReq struct {
-		Entity string `path:"entity"`
-		Status string `query:"status" doc:"Filter by pending, unmatched, matched, proposed, posted, or ignored"`
-		Limit  int    `query:"limit" default:"100" minimum:"1" maximum:"500"`
+		Entity       string `path:"entity"`
+		Status       string `query:"status" doc:"Filter by pending, unmatched, matched, proposed, posted, or ignored"`
+		SourceID     string `query:"source_id" doc:"Filter by source ULID"`
+		Counterparty string `query:"counterparty" doc:"Filter by exact counterparty_name (use counterparty_filter=true for empty counterparty)"`
+		FilterCP     bool   `query:"counterparty_filter" doc:"Set true when filtering for empty counterparty_name"`
+		Q            string `query:"q" doc:"Case-insensitive search across counterparty_name, memo, and external_id"`
+		Cursor       string `query:"cursor" doc:"Opaque pagination cursor from a previous response"`
+		Limit        int    `query:"limit" default:"100" minimum:"1" maximum:"500"`
 	}
 	type listStagedResp struct {
-		Body struct {
-			StagedTransactions []ledger.StagedTransaction `json:"staged_transactions"`
-		}
+		Body ledger.StagedListPage
 	}
 	huma.Register(s.humaAPI, huma.Operation{
 		OperationID: "list-staged-transactions",
 		Method:      http.MethodGet,
 		Path:        "/v1/entities/{entity}/staged-transactions",
-		Summary:     "List Layer-2 bank/card/processor review queue items",
+		Summary:     "List Layer-2 bank/card/processor review queue items with cursor pagination and total count",
 		Tags:        []string{"Ingestion"},
 		Security:    bearerSecurity,
 	}, func(ctx context.Context, in *listStagedReq) (*listStagedResp, error) {
-		list, err := s.svc.ListStagedTransactions(ctx, actorFromCtx(ctx), in.Entity, in.Status, in.Limit)
+		page, err := s.svc.ListStagedTransactionsPage(ctx, actorFromCtx(ctx), in.Entity, ledger.StagedListQuery{
+			Status:          in.Status,
+			SourceID:        in.SourceID,
+			Counterparty:    in.Counterparty,
+			HasCounterparty: in.FilterCP || in.Counterparty != "",
+			Search:          in.Q,
+			Cursor:          in.Cursor,
+			Limit:           in.Limit,
+		})
 		if err != nil {
 			return nil, mapError(err)
 		}
-		resp := &listStagedResp{}
-		resp.Body.StagedTransactions = list
-		return resp, nil
+		return &listStagedResp{Body: page}, nil
+	})
+
+	type stagedSummaryReq struct {
+		Entity string `path:"entity"`
+	}
+	huma.Register(s.humaAPI, huma.Operation{
+		OperationID: "staged-transactions-summary",
+		Method:      http.MethodGet,
+		Path:        "/v1/entities/{entity}/staged-transactions/summary",
+		Summary:     "Return status counts, unmatched counterparty groups, and cross-source card-payment pairs",
+		Tags:        []string{"Ingestion"},
+		Security:    bearerSecurity,
+	}, func(ctx context.Context, in *stagedSummaryReq) (*struct{ Body ledger.StagedSummary }, error) {
+		sum, err := s.svc.GetStagedSummary(ctx, actorFromCtx(ctx), in.Entity)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &struct{ Body ledger.StagedSummary }{Body: sum}, nil
+	})
+
+	type bulkPostStagedReq struct {
+		Entity string `path:"entity"`
+		Body   ledger.BulkPostStagedInput
+	}
+	huma.Register(s.humaAPI, huma.Operation{
+		OperationID: "bulk-post-staged-transactions",
+		Method:      http.MethodPost,
+		Path:        "/v1/entities/{entity}/staged-transactions/bulk-post",
+		Summary:     "Sequentially post a batch of settled staged transactions and return per-item results",
+		Tags:        []string{"Ingestion"},
+		Security:    bearerSecurity,
+	}, func(ctx context.Context, in *bulkPostStagedReq) (*struct{ Body ledger.BulkPostStagedResult }, error) {
+		res, err := s.svc.BulkPostStagedTransactions(ctx, actorFromCtx(ctx), in.Entity, in.Body)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &struct{ Body ledger.BulkPostStagedResult }{Body: res}, nil
 	})
 
 	type postStagedReq struct {

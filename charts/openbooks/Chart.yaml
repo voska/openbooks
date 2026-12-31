@@ -1,10 +1,10 @@
 apiVersion: v2
 name: openbooks
-description: Headless, self-hosted double-entry accounting engine (OpenAPI 3.1 REST + Streamable HTTP MCP + CLI backend)
+description: Self-hosted double-entry accounting engine (embedded Web UI, OpenAPI 3.1 REST, Streamable HTTP MCP, and CLI)
 type: application
-version: 0.1.3
-appVersion: "0.1.3"
-home: https://github.com/voska/openbooks
+version: 0.2.0
+appVersion: "0.2.0"
+home: https://books.cash
 sources:
   - https://github.com/voska/openbooks
 keywords:

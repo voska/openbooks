@@ -126,7 +126,7 @@ var packRegistry = map[PackName]PackSpec{
 	PackTaxPreparation: {
 		Key:         PackTaxPreparation,
 		Title:       "Tax preparation (CPA)",
-		Description: "Read books, reports, reconciliations, and tax exports; post year-end adjusting journal entries only.",
+		Description: "Read books, reports, reconciliations, and tax exports. Post only entries marked as adjusting on any date outside hard-closed periods. Reveal and export TINs.",
 		Permissions: []Permission{
 			PermEntityRead, PermAccountRead, PermEntryRead, PermEntryPreview,
 			PermEntryPostAdjusting, PermProposalRead, PermReportRead,
@@ -146,7 +146,7 @@ var packRegistry = map[PackName]PackSpec{
 	PackARAutomation: {
 		Key:         PackARAutomation,
 		Title:       "Accounts receivable automation",
-		Description: "Read/post revenue entries and inspect AR reports without modifying periods or tokens.",
+		Description: "Read accounts, journal entries, reports, bank-feed transactions and all attachments, which may include W-9s. Post any journal entry unless it is marked as adjusting. Match or ignore bank-feed transactions. Upload, link and unlink attachments. Cannot modify periods or tokens.",
 		Permissions: []Permission{
 			PermEntityRead, PermAccountRead, PermEntryRead, PermEntryPreview, PermEntryPropose, PermEntryPost, PermReportRead,
 			PermAttachmentRead, PermAttachmentWrite,
@@ -212,6 +212,31 @@ func LocalOwnerActor(username string) Actor {
 	}
 }
 
+// EffectivePermissions returns the sorted intersection of permissions granted by
+// the actor's role and API capability pack.
+func (a Actor) EffectivePermissions() []Permission {
+	rolePerms, ok := rolePermissions[a.Role]
+	if !ok {
+		return []Permission{}
+	}
+	pack := a.Pack
+	if pack == "" {
+		pack = PackAll
+	}
+	spec, ok := packRegistry[pack]
+	if !ok {
+		return []Permission{}
+	}
+	out := make([]Permission, 0, len(rolePerms))
+	for _, p := range rolePerms {
+		if pack == PackAll || slices.Contains(spec.Permissions, p) {
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // Authorize checks role, pack, and optional entity scope for a requested permission.
 func (a Actor) Authorize(perm Permission, entitySlug string) error {
 	if !a.Role.Valid() {
@@ -240,6 +265,15 @@ func (a Actor) Authorize(perm Permission, entitySlug string) error {
 			"forbidden_pack",
 			fmt.Sprintf("token pack %q does not allow %q", pack, perm),
 			"Issue a token with an appropriate API pack.",
+			nil,
+		)
+	}
+	if perm == PermTokenManage && len(a.EntityScope) > 0 {
+		return errfmt.New(
+			errfmt.ExitForbidden,
+			"forbidden_token_management_scope",
+			"entity-scoped actors cannot manage ledger-wide tokens or keys",
+			"Use an unscoped owner credential for token or key management.",
 			nil,
 		)
 	}

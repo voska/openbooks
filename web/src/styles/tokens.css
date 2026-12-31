@@ -1,0 +1,112 @@
+/* OpenBooks v4 "Tied" Design Tokens
+ * Calm, exact, on your side: Mercury-grade rounded white cards on a cool-bright canvas,
+ * lagoon blue-teal accent, leaf-green positive proof, mandatory 1px card borders.
+ * Wrapped in @layer books-base so operator stylesheets passed via --ui-css win cleanly.
+ * Note to skin authors: set overrides on both :root and [data-theme='dark']. */
+
+@layer books-base {
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --canvas: #F4F6F7;
+  --surface: #FFFFFF;
+  --raised: #FFFFFF;
+  --rail: #ECF0F2;
+  --subtle: #F7F9FA;
+  --hover: #F1F5F6;
+  --selected: #D8EDF3;
+
+  /* Structural borders */
+  --border: #D6DDE1;
+  --border-strong: #B4BFC5;
+  --control: #7C8A92;
+
+  /* Ink */
+  --ink: #12202A;
+  --ink-2: #46555F;
+  --ink-3: #5C6B75;
+
+  /* Accent (Lagoon) */
+  --accent: #086A84;
+  --accent-hover: #06556A;
+  --accent-wash: #E3F2F6;
+  --on-accent: #FFFFFF;
+
+  /* Semantic status */
+  --positive: #2F6B1F;
+  --positive-wash: #E5F2DE;
+  --warning: #8A4B00;
+  --warning-wash: #FFF0D6;
+  --danger: #B3261E;
+  --danger-wash: #FDE9E7;
+
+  /* Depth */
+  --scrim: rgb(18 32 42 / 0.36);
+  --shadow-card: 0 1px 2px rgb(18 32 42 / 0.04);
+  --shadow-pop: 0 0 0 1px var(--border), 0 12px 32px rgb(18 32 42 / 0.14);
+
+  /* Typography */
+  --font-sans: 'Figtree Variable', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Spline Sans Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Geometry */
+  --r-badge: 5px;
+  --r-control: 6px;
+  --r-pop: 10px;
+  --r-card: 10px;
+  --rail-w: 240px;
+  --header-h: 64px;
+  --row-h: 48px;
+
+  /* Accounting rules (Reports & Double-entry totals only) */
+  --rule-sum: 1px solid var(--ink);
+  --rule-proof: 3px double var(--ink);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --canvas: #0D1316;
+  --surface: #182126;
+  --raised: #1B252B;
+  --rail: #090E10;
+  --subtle: #1D272D;
+  --hover: #222E35;
+  --selected: #143945;
+
+  /* Structural borders */
+  --border: #303D45;
+  --border-strong: #4A5A64;
+  --control: #74858F;
+
+  /* Ink */
+  --ink: #EEF3F5;
+  --ink-2: #B3C0C7;
+  --ink-3: #98A6AF;
+
+  /* Accent (Lagoon) */
+  --accent: #5BC0D6;
+  --accent-hover: #7FD0E2;
+  --accent-wash: #12303A;
+  --on-accent: #04222B;
+
+  /* Semantic status */
+  --positive: #93CF7E;
+  --positive-wash: #1E3318;
+  --warning: #F2B45C;
+  --warning-wash: #3A2A0E;
+  --danger: #FF948A;
+  --danger-wash: #431C1A;
+
+  /* Depth */
+  --scrim: rgb(0 0 0 / 0.6);
+  --shadow-card: none;
+  --shadow-pop: 0 0 0 1px var(--border-strong), 0 16px 40px rgb(0 0 0 / 0.5);
+}
+}

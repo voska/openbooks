@@ -4,17 +4,20 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/voska/openbooks/internal/auth"
 	"github.com/voska/openbooks/internal/domain"
 	"github.com/voska/openbooks/internal/errfmt"
+	"github.com/voska/openbooks/internal/store"
 )
 
 // Source represents a bank, card, processor, payroll, or accounting data connection.
@@ -97,6 +100,7 @@ type StagedTransaction struct {
 	SuggestedAccountCode *string             `json:"suggested_account_code,omitempty"`
 	SuggestedRuleID      *string             `json:"suggested_rule_id,omitempty"`
 	MatchedEntryID       *string             `json:"matched_entry_id,omitempty"`
+	MatchedEntryNumber   *int64              `json:"matched_entry_number,omitempty"`
 	ProposalID           *string             `json:"proposal_id,omitempty"`
 	FuzzyDuplicateOf     *string             `json:"fuzzy_duplicate_of,omitempty"`
 	CreatedAt            string              `json:"created_at"`
@@ -285,7 +289,7 @@ func (s *Service) LoadSourceCredentials(ctx context.Context, actor auth.Actor, e
 	if err != nil {
 		return Source{}, nil, err
 	}
-	src, cipherStr, err := s.getSourceWithCipher(ctx, ent, sourceID)
+	src, cipherStr, err := s.getSourceWithCipher(ctx, s.db.SQL, ent, sourceID)
 	if err != nil {
 		return Source{}, nil, err
 	}
@@ -312,7 +316,7 @@ func (s *Service) IngestBatch(ctx context.Context, actor auth.Actor, entitySlug,
 	if err != nil {
 		return SyncSummary{}, err
 	}
-	src, _, err := s.getSourceWithCipher(ctx, ent, sourceID)
+	src, _, err := s.getSourceWithCipher(ctx, s.db.SQL, ent, sourceID)
 	if err != nil {
 		return SyncSummary{}, err
 	}
@@ -550,33 +554,178 @@ func (s *Service) ListRules(ctx context.Context, actor auth.Actor, entitySlug st
 	return s.listActiveRules(ctx, ent.ID)
 }
 
+// StagedListQuery configures filtering and keyset pagination for staged transactions.
+type StagedListQuery struct {
+	Status          string
+	SourceID        string
+	Counterparty    string
+	HasCounterparty bool
+	Search          string
+	Cursor          string
+	Limit           int
+}
+
+// StagedListPage returns a paginated slice of staged transactions plus total matching count.
+type StagedListPage struct {
+	StagedTransactions []StagedTransaction `json:"staged_transactions"`
+	Total              int                 `json:"total"`
+	NextCursor         string              `json:"next_cursor,omitempty"`
+}
+
+// StagedStatusCounts holds per-status staged review queue counts.
+type StagedStatusCounts struct {
+	Pending   int `json:"pending"`
+	Unmatched int `json:"unmatched"`
+	Matched   int `json:"matched"`
+	Proposed  int `json:"proposed"`
+	Posted    int `json:"posted"`
+	Ignored   int `json:"ignored"`
+	Total     int `json:"total"`
+}
+
+// StagedCounterpartyGroup summarizes unmatched staged items grouped by counterparty name.
+type StagedCounterpartyGroup struct {
+	CounterpartyName     string              `json:"counterparty_name"`
+	Count                int                 `json:"count"`
+	OutflowTotal         domain.MoneyDisplay `json:"outflow_total"`
+	InflowTotal          domain.MoneyDisplay `json:"inflow_total"`
+	SuggestedAccountCode *string             `json:"suggested_account_code,omitempty"`
+	FuzzyDuplicateCount  int                 `json:"fuzzy_duplicate_count"`
+	ForeignCurrencyCount int                 `json:"foreign_currency_count"`
+	FeeCount             int                 `json:"fee_count"`
+	LockedCount          int                 `json:"locked_count"`
+	TransferPairCount    int                 `json:"transfer_pair_count"`
+	PostableCount        int                 `json:"postable_count"`
+	PostableTotal        domain.MoneyDisplay `json:"postable_total"`
+	Currency             domain.Currency     `json:"currency"`
+}
+
+// StagedTransferPair identifies a likely cross-source card payment or bank transfer
+// (opposite amounts across different sources within five days).
+type StagedTransferPair struct {
+	OutflowStagedID string              `json:"outflow_staged_id"`
+	InflowStagedID  string              `json:"inflow_staged_id"`
+	OutflowSourceID string              `json:"outflow_source_id"`
+	InflowSourceID  string              `json:"inflow_source_id"`
+	OutflowDate     string              `json:"outflow_date"`
+	InflowDate      string              `json:"inflow_date"`
+	Amount          domain.MoneyDisplay `json:"amount"`
+}
+
+// StagedSummary provides full queue counts, counterparty groups, and transfer-pair hints
+// so large queues (1,000+ rows) render accurately without loading every row upfront.
+type StagedSummary struct {
+	EntitySlug    string                    `json:"entity_slug"`
+	Currency      domain.Currency           `json:"currency"`
+	Counts        StagedStatusCounts        `json:"counts"`
+	Groups        []StagedCounterpartyGroup `json:"groups"`
+	TransferPairs []StagedTransferPair      `json:"transfer_pairs"`
+	LastSyncedAt  *string                   `json:"last_synced_at,omitempty"`
+}
+
+// BulkPostStagedItem specifies one staged transaction to post in a sequential bulk batch.
+type BulkPostStagedItem struct {
+	StagedID          string `json:"staged_id"`
+	TargetAccountCode string `json:"target_account_code,omitempty"`
+	FeeAccountCode    string `json:"fee_account_code,omitempty"`
+	Memo              string `json:"memo,omitempty"`
+	FXRate            string `json:"fx_rate,omitempty"`
+}
+
+// BulkPostStagedInput is the request payload for sequential bulk posting of staged items.
+type BulkPostStagedInput struct {
+	Items []BulkPostStagedItem `json:"items"`
+}
+
+// BulkPostStagedResultItem captures the outcome of posting one staged item.
+type BulkPostStagedResultItem struct {
+	StagedID string        `json:"staged_id"`
+	Posted   bool          `json:"posted"`
+	Entry    *JournalEntry `json:"entry,omitempty"`
+	Error    string        `json:"error,omitempty"`
+	Code     string        `json:"code,omitempty"`
+	Hint     string        `json:"hint,omitempty"`
+}
+
+// BulkPostStagedResult summarizes a sequential bulk posting batch.
+type BulkPostStagedResult struct {
+	PostedCount int                        `json:"posted_count"`
+	FailedCount int                        `json:"failed_count"`
+	Results     []BulkPostStagedResultItem `json:"results"`
+}
+
 // ListStagedTransactions lists Layer-2 bank/card/processor review queue items.
 func (s *Service) ListStagedTransactions(ctx context.Context, actor auth.Actor, entitySlug, statusFilter string, limit int) ([]StagedTransaction, error) {
-	if err := actor.Authorize(auth.PermEntryRead, entitySlug); err != nil {
+	page, err := s.ListStagedTransactionsPage(ctx, actor, entitySlug, StagedListQuery{
+		Status: statusFilter,
+		Limit:  limit,
+	})
+	if err != nil {
 		return nil, err
+	}
+	return page.StagedTransactions, nil
+}
+
+// ListStagedTransactionsPage lists staged transactions with filtering, keyset cursor pagination, and total count.
+func (s *Service) ListStagedTransactionsPage(ctx context.Context, actor auth.Actor, entitySlug string, q StagedListQuery) (StagedListPage, error) {
+	if err := actor.Authorize(auth.PermEntryRead, entitySlug); err != nil {
+		return StagedListPage{}, err
 	}
 	ent, err := s.getEntityBySlug(ctx, s.db.SQL, entitySlug)
 	if err != nil {
-		return nil, err
+		return StagedListPage{}, err
 	}
+	limit := q.Limit
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	q := `SELECT id, entity_id, source_id, raw_event_id, external_id, pending_external_id, status, transaction_date,
-		authorized_date, amount_minor, currency, fee_minor, counterparty_name, memo, suggested_account_code,
-		suggested_rule_id, matched_entry_id, proposal_id, fuzzy_duplicate_of, created_at, updated_at
-		FROM staged_transactions WHERE entity_id = ?`
-	args := []any{ent.ID}
-	if statusFilter != "" {
-		q += ` AND status = ?`
-		args = append(args, statusFilter)
-	}
-	q += ` ORDER BY transaction_date DESC, created_at DESC LIMIT ?`
-	args = append(args, limit)
 
-	rows, err := s.db.SQL.QueryContext(ctx, s.db.Rebind(q), args...)
+	where := `WHERE st.entity_id = ?`
+	args := []any{ent.ID}
+	if strings.TrimSpace(q.Status) != "" {
+		where += ` AND st.status = ?`
+		args = append(args, strings.TrimSpace(q.Status))
+	}
+	if strings.TrimSpace(q.SourceID) != "" {
+		where += ` AND st.source_id = ?`
+		args = append(args, strings.TrimSpace(q.SourceID))
+	}
+	if q.HasCounterparty {
+		where += ` AND st.counterparty_name = ?`
+		args = append(args, q.Counterparty)
+	}
+	if search := strings.TrimSpace(q.Search); search != "" {
+		like := "%" + strings.ToLower(search) + "%"
+		where += ` AND (LOWER(st.counterparty_name) LIKE ? OR LOWER(st.memo) LIKE ? OR LOWER(st.external_id) LIKE ?)`
+		args = append(args, like, like, like)
+	}
+
+	var total int
+	if err := s.db.SQL.QueryRowContext(ctx, s.db.Rebind(`SELECT COUNT(*) FROM staged_transactions st `+where), args...).Scan(&total); err != nil {
+		return StagedListPage{}, fmt.Errorf("count staged transactions: %w", err)
+	}
+
+	pageWhere := where
+	pageArgs := append([]any(nil), args...)
+	if cur := strings.TrimSpace(q.Cursor); cur != "" {
+		cDate, cCreated, cID, err := decodeStagedCursor(cur)
+		if err != nil {
+			return StagedListPage{}, errfmt.New(errfmt.ExitUsage, "invalid_cursor", err.Error(), "", err)
+		}
+		pageWhere += ` AND (st.transaction_date < ? OR (st.transaction_date = ? AND st.created_at < ?) OR (st.transaction_date = ? AND st.created_at = ? AND st.id < ?))`
+		pageArgs = append(pageArgs, cDate, cDate, cCreated, cDate, cCreated, cID)
+	}
+
+	sqlStr := `SELECT st.id, st.entity_id, st.source_id, st.raw_event_id, st.external_id, st.pending_external_id, st.status, st.transaction_date,
+		st.authorized_date, st.amount_minor, st.currency, st.fee_minor, st.counterparty_name, st.memo, st.suggested_account_code,
+		st.suggested_rule_id, st.matched_entry_id, je.entry_number, st.proposal_id, st.fuzzy_duplicate_of, st.created_at, st.updated_at
+		FROM staged_transactions st
+		LEFT JOIN journal_entries je ON je.id = st.matched_entry_id ` + pageWhere + ` ORDER BY st.transaction_date DESC, st.created_at DESC, st.id DESC LIMIT ?`
+	pageArgs = append(pageArgs, limit+1)
+
+	rows, err := s.db.SQL.QueryContext(ctx, s.db.Rebind(sqlStr), pageArgs...)
 	if err != nil {
-		return nil, fmt.Errorf("list staged transactions: %w", err)
+		return StagedListPage{}, fmt.Errorf("list staged transactions: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -584,14 +733,395 @@ func (s *Service) ListStagedTransactions(ctx context.Context, actor auth.Actor, 
 	for rows.Next() {
 		st, err := scanStagedTxn(rows, ent.Slug)
 		if err != nil {
-			return nil, err
+			return StagedListPage{}, err
 		}
 		out = append(out, st)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate staged transactions: %w", err)
+		return StagedListPage{}, fmt.Errorf("iterate staged transactions: %w", err)
 	}
-	return out, nil
+
+	var nextCursor string
+	if len(out) > limit {
+		out = out[:limit]
+		last := out[len(out)-1]
+		nextCursor = encodeStagedCursor(last.TransactionDate, last.CreatedAt, last.ID)
+	}
+	return StagedListPage{
+		StagedTransactions: out,
+		Total:              total,
+		NextCursor:         nextCursor,
+	}, nil
+}
+
+// GetStagedSummary computes status counts, unmatched counterparty groups (sorted largest first),
+// and cross-source card-payment / transfer pair hints for an entity's review queue.
+func (s *Service) GetStagedSummary(ctx context.Context, actor auth.Actor, entitySlug string) (StagedSummary, error) {
+	if err := actor.Authorize(auth.PermEntryRead, entitySlug); err != nil {
+		return StagedSummary{}, err
+	}
+	ent, err := s.getEntityBySlug(ctx, s.db.SQL, entitySlug)
+	if err != nil {
+		return StagedSummary{}, err
+	}
+
+	summary := StagedSummary{
+		EntitySlug:    ent.Slug,
+		Currency:      ent.FunctionalCurrency,
+		Groups:        make([]StagedCounterpartyGroup, 0),
+		TransferPairs: make([]StagedTransferPair, 0),
+	}
+
+	// 1. Counts grouped by status.
+	countQ := s.db.Rebind(`SELECT status, COUNT(*) FROM staged_transactions WHERE entity_id = ? GROUP BY status`)
+	cRows, err := s.db.SQL.QueryContext(ctx, countQ, ent.ID)
+	if err != nil {
+		return StagedSummary{}, fmt.Errorf("count staged by status: %w", err)
+	}
+	for cRows.Next() {
+		var status string
+		var cnt int
+		if err := cRows.Scan(&status, &cnt); err != nil {
+			_ = cRows.Close()
+			return StagedSummary{}, fmt.Errorf("scan staged count: %w", err)
+		}
+		switch status {
+		case "pending":
+			summary.Counts.Pending = cnt
+		case "unmatched":
+			summary.Counts.Unmatched = cnt
+		case "matched":
+			summary.Counts.Matched = cnt
+		case "proposed":
+			summary.Counts.Proposed = cnt
+		case "posted":
+			summary.Counts.Posted = cnt
+		case "ignored":
+			summary.Counts.Ignored = cnt
+		}
+		summary.Counts.Total += cnt
+	}
+	if err := cRows.Err(); err != nil {
+		_ = cRows.Close()
+		return StagedSummary{}, fmt.Errorf("iterate staged counts: %w", err)
+	}
+	_ = cRows.Close()
+
+	// 2. Most recent source sync timestamp.
+	var lastSynced sql.NullString
+	_ = s.db.SQL.QueryRowContext(ctx, s.db.Rebind(`SELECT MAX(last_synced_at) FROM sources WHERE entity_id = ?`), ent.ID).Scan(&lastSynced)
+	summary.LastSyncedAt = nullStrPtr(lastSynced)
+
+	// 3. Active lock cutoff date for regular entries (any active lock blocks regular staged posts).
+	var maxLockDate sql.NullString
+	_ = s.db.SQL.QueryRowContext(ctx, s.db.Rebind(`SELECT MAX(lock_through_date) FROM period_locks WHERE entity_id = ? AND reopened_at IS NULL`), ent.ID).Scan(&maxLockDate)
+	lockThrough := maxLockDate.String
+
+	// 4. Scan unmatched staged rows to compute counterparty groups and cross-source transfer pairs.
+	uQ := s.db.Rebind(`SELECT id, source_id, transaction_date, amount_minor, currency, fee_minor, counterparty_name, suggested_account_code, fuzzy_duplicate_of
+		FROM staged_transactions
+		WHERE entity_id = ? AND status = 'unmatched'
+		ORDER BY transaction_date DESC, id DESC`)
+	uRows, err := s.db.SQL.QueryContext(ctx, uQ, ent.ID)
+	if err != nil {
+		return StagedSummary{}, fmt.Errorf("query unmatched staged summary: %w", err)
+	}
+	defer func() { _ = uRows.Close() }()
+
+	type groupAcc struct {
+		name           string
+		count          int
+		outflowMinor   int64
+		inflowMinor    int64
+		suggestedAcct  map[string]int
+		fuzzyCount     int
+		foreignCount   int
+		feeCount       int
+		lockedCount    int
+		transferCount  int
+		postableCount  int
+		postableMinor  int64
+		singleCurrency domain.Currency
+		mixedCurrency  bool
+	}
+	type unmatchedRow struct {
+		id       string
+		sourceID string
+		date     domain.Date
+		hasDate  bool
+		dateStr  string
+		amtMinor int64
+		feeMinor int64
+		ccy      domain.Currency
+		cpName   string
+		suggAcct string
+		isFuzzy  bool
+	}
+
+	var allUnmatched []unmatchedRow
+
+	for uRows.Next() {
+		var (
+			id, srcID, txDate, ccyStr, cpName string
+			amtMinor, feeMinor                int64
+			suggAcct, fuzzyDup                sql.NullString
+		)
+		if err := uRows.Scan(&id, &srcID, &txDate, &amtMinor, &ccyStr, &feeMinor, &cpName, &suggAcct, &fuzzyDup); err != nil {
+			return StagedSummary{}, fmt.Errorf("scan unmatched staged row: %w", err)
+		}
+		parsedD, pErr := domain.ParseDate(txDate)
+		allUnmatched = append(allUnmatched, unmatchedRow{
+			id:       id,
+			sourceID: srcID,
+			date:     parsedD,
+			hasDate:  pErr == nil,
+			dateStr:  txDate,
+			amtMinor: amtMinor,
+			feeMinor: feeMinor,
+			ccy:      domain.Currency(ccyStr),
+			cpName:   cpName,
+			suggAcct: suggAcct.String,
+			isFuzzy:  fuzzyDup.Valid && fuzzyDup.String != "",
+		})
+	}
+	if err := uRows.Err(); err != nil {
+		return StagedSummary{}, fmt.Errorf("iterate unmatched staged summary: %w", err)
+	}
+
+	// 5. Pair opposite amounts across distinct sources within 5 calendar days (card payments / internal transfers)
+	// BEFORE computing group postable counts so transfer pairs are excluded from bulk group posting!
+	type amtKey struct {
+		absMinor int64
+		ccy      domain.Currency
+	}
+	outflowsByAmt := map[amtKey][]unmatchedRow{}
+	inflowsByAmt := map[amtKey][]unmatchedRow{}
+	for _, u := range allUnmatched {
+		if !u.hasDate {
+			continue
+		}
+		if u.amtMinor < 0 {
+			k := amtKey{absMinor: -u.amtMinor, ccy: u.ccy}
+			outflowsByAmt[k] = append(outflowsByAmt[k], u)
+		} else if u.amtMinor > 0 {
+			k := amtKey{absMinor: u.amtMinor, ccy: u.ccy}
+			inflowsByAmt[k] = append(inflowsByAmt[k], u)
+		}
+	}
+	usedInflow := map[string]bool{}
+	transferIDs := map[string]bool{}
+	for k, outs := range outflowsByAmt {
+		ins := inflowsByAmt[k]
+		if len(ins) == 0 {
+			continue
+		}
+		for _, out := range outs {
+			bestIdx := -1
+			bestDiff := 6
+			for idx, in := range ins {
+				if usedInflow[in.id] || in.sourceID == out.sourceID {
+					continue
+				}
+				diff := daysBetween(out.date, in.date)
+				if diff <= 5 && diff < bestDiff {
+					bestDiff = diff
+					bestIdx = idx
+				}
+			}
+			if bestIdx >= 0 {
+				in := ins[bestIdx]
+				usedInflow[in.id] = true
+				transferIDs[out.id] = true
+				transferIDs[in.id] = true
+				amtDisp, _ := domain.Money{AmountMinor: k.absMinor, Currency: k.ccy}.Display()
+				summary.TransferPairs = append(summary.TransferPairs, StagedTransferPair{
+					OutflowStagedID: out.id,
+					InflowStagedID:  in.id,
+					OutflowSourceID: out.sourceID,
+					InflowSourceID:  in.sourceID,
+					OutflowDate:     out.dateStr,
+					InflowDate:      in.dateStr,
+					Amount:          amtDisp,
+				})
+			}
+		}
+	}
+
+	// 6. Aggregate unmatched rows into counterparty groups, excluding transfer pairs from postable_count.
+	byCP := map[string]*groupAcc{}
+	for _, u := range allUnmatched {
+		g, ok := byCP[u.cpName]
+		if !ok {
+			g = &groupAcc{
+				name:           u.cpName,
+				suggestedAcct:  map[string]int{},
+				singleCurrency: u.ccy,
+			}
+			byCP[u.cpName] = g
+		}
+		g.count++
+		if g.singleCurrency != u.ccy {
+			g.mixedCurrency = true
+		}
+		absAmt := u.amtMinor
+		if u.amtMinor < 0 {
+			absAmt = -u.amtMinor
+			g.outflowMinor += absAmt
+		} else {
+			g.inflowMinor += u.amtMinor
+		}
+		if u.suggAcct != "" {
+			g.suggestedAcct[u.suggAcct]++
+		}
+		isForeign := u.ccy != ent.FunctionalCurrency
+		hasFee := u.feeMinor > 0
+		isLocked := lockThrough != "" && u.dateStr <= lockThrough
+		isTransfer := transferIDs[u.id]
+		if u.isFuzzy {
+			g.fuzzyCount++
+		}
+		if isForeign {
+			g.foreignCount++
+		}
+		if hasFee {
+			g.feeCount++
+		}
+		if isLocked {
+			g.lockedCount++
+		}
+		if isTransfer {
+			g.transferCount++
+		}
+		if !u.isFuzzy && !isForeign && !hasFee && !isLocked && !isTransfer {
+			g.postableCount++
+			g.postableMinor += absAmt
+		}
+	}
+
+	groups := make([]StagedCounterpartyGroup, 0, len(byCP))
+	for _, g := range byCP {
+		ccy := ent.FunctionalCurrency
+		if !g.mixedCurrency && g.singleCurrency != "" {
+			ccy = g.singleCurrency
+		}
+		outDisp, _ := domain.Money{AmountMinor: g.outflowMinor, Currency: ccy}.Display()
+		inDisp, _ := domain.Money{AmountMinor: g.inflowMinor, Currency: ccy}.Display()
+		postDisp, _ := domain.Money{AmountMinor: g.postableMinor, Currency: ent.FunctionalCurrency}.Display()
+
+		var topSugg *string
+		topCnt := 0
+		for acctCode, cnt := range g.suggestedAcct {
+			if cnt > topCnt || (cnt == topCnt && topSugg != nil && acctCode < *topSugg) {
+				code := acctCode
+				topSugg = &code
+				topCnt = cnt
+			}
+		}
+
+		groups = append(groups, StagedCounterpartyGroup{
+			CounterpartyName:     g.name,
+			Count:                g.count,
+			OutflowTotal:         outDisp,
+			InflowTotal:          inDisp,
+			SuggestedAccountCode: topSugg,
+			FuzzyDuplicateCount:  g.fuzzyCount,
+			ForeignCurrencyCount: g.foreignCount,
+			FeeCount:             g.feeCount,
+			LockedCount:          g.lockedCount,
+			TransferPairCount:    g.transferCount,
+			PostableCount:        g.postableCount,
+			PostableTotal:        postDisp,
+			Currency:             ccy,
+		})
+	}
+	sort.Slice(groups, func(i, j int) bool {
+		if groups[i].Count != groups[j].Count {
+			return groups[i].Count > groups[j].Count
+		}
+		totI := groups[i].OutflowTotal.AmountMinor + groups[i].InflowTotal.AmountMinor
+		totJ := groups[j].OutflowTotal.AmountMinor + groups[j].InflowTotal.AmountMinor
+		if totI != totJ {
+			return totI > totJ
+		}
+		return groups[i].CounterpartyName < groups[j].CounterpartyName
+	})
+	summary.Groups = groups
+
+	return summary, nil
+}
+
+// BulkPostStagedTransactions posts staged items sequentially so entry numbers never collide,
+// returning per-item outcomes without aborting the entire batch on a single failure.
+func (s *Service) BulkPostStagedTransactions(ctx context.Context, actor auth.Actor, entitySlug string, in BulkPostStagedInput) (BulkPostStagedResult, error) {
+	if err := actor.Authorize(auth.PermEntryPost, entitySlug); err != nil {
+		return BulkPostStagedResult{}, err
+	}
+	if len(in.Items) == 0 {
+		return BulkPostStagedResult{}, errfmt.New(errfmt.ExitUsage, "empty_batch", "items must contain at least one staged transaction", "", nil)
+	}
+	if len(in.Items) > 250 {
+		return BulkPostStagedResult{}, errfmt.New(errfmt.ExitUsage, "batch_too_large", "bulk-post supports at most 250 items per request", "Split larger batches into chunks of 250.", nil)
+	}
+
+	res := BulkPostStagedResult{
+		Results: make([]BulkPostStagedResultItem, 0, len(in.Items)),
+	}
+	for _, item := range in.Items {
+		entry, err := s.PostStagedTransaction(ctx, actor, entitySlug, item.StagedID, item.TargetAccountCode, item.FeeAccountCode, item.Memo, item.FXRate)
+		if err != nil {
+			res.FailedCount++
+			rItem := BulkPostStagedResultItem{
+				StagedID: item.StagedID,
+				Posted:   false,
+				Error:    err.Error(),
+			}
+			var coded *errfmt.CodedError
+			if errors.As(err, &coded) {
+				rItem.Code = coded.Code
+				rItem.Error = coded.Detail
+				rItem.Hint = coded.Hint
+			}
+			res.Results = append(res.Results, rItem)
+			continue
+		}
+		res.PostedCount++
+		eCopy := entry
+		res.Results = append(res.Results, BulkPostStagedResultItem{
+			StagedID: item.StagedID,
+			Posted:   true,
+			Entry:    &eCopy,
+		})
+	}
+	return res, nil
+}
+
+func encodeStagedCursor(txDate, createdAt, id string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(txDate + "|" + createdAt + "|" + id))
+}
+
+func decodeStagedCursor(cursor string) (string, string, string, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return "", "", "", fmt.Errorf("malformed cursor")
+	}
+	parts := strings.SplitN(string(raw), "|", 3)
+	if len(parts) != 3 || parts[0] == "" || parts[2] == "" {
+		return "", "", "", fmt.Errorf("malformed cursor")
+	}
+	return parts[0], parts[1], parts[2], nil
+}
+
+func daysBetween(a, b domain.Date) int {
+	ta, errA := time.Parse("2006-01-02", a.String())
+	tb, errB := time.Parse("2006-01-02", b.String())
+	if errA != nil || errB != nil {
+		return 9999
+	}
+	diff := int(ta.Sub(tb).Hours() / 24)
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff
 }
 
 // PostStagedTransaction converts a settled staged bank/card/Stripe item into a posted double-entry JournalEntry,
@@ -604,23 +1134,66 @@ func (s *Service) PostStagedTransaction(ctx context.Context, actor auth.Actor, e
 	if err != nil {
 		return JournalEntry{}, err
 	}
-	st, err := s.getStagedByID(ctx, ent, stagedID)
+	observed, err := s.getStagedByID(ctx, s.db.SQL, ent, stagedID)
 	if err != nil {
 		return JournalEntry{}, err
-	}
-	if st.Status == "pending" {
-		return JournalEntry{}, errfmt.New(errfmt.ExitInvariantViolation, "pending_transaction", "cannot post a pending transaction before bank settlement", "Wait for the feed to settle this hold before posting.", nil)
-	}
-	if st.Status == "posted" || st.Status == "matched" {
-		return JournalEntry{}, errfmt.New(errfmt.ExitInvariantViolation, "already_posted", fmt.Sprintf("staged transaction %s is already %s", st.ID, st.Status), "", nil)
 	}
 
-	src, _, err := s.getSourceWithCipher(ctx, ent, st.SourceID)
+	var entry JournalEntry
+	err = s.withTx(ctx, func(tx *sql.Tx) error {
+		// Write first so SQLite never has to upgrade a read snapshot to a writer.
+		claim := s.db.Rebind(`UPDATE staged_transactions SET status = 'posted'
+			WHERE entity_id = ? AND id = ? AND status = ? AND status NOT IN ('pending', 'posted', 'matched')`)
+		res, err := tx.ExecContext(ctx, claim, ent.ID, stagedID, observed.Status)
+		if err != nil {
+			return fmt.Errorf("claim staged transaction: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("count claimed staged transactions: %w", err)
+		}
+		st, err := s.getStagedByID(ctx, tx, ent, stagedID)
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			switch st.Status {
+			case "pending":
+				return errfmt.New(errfmt.ExitInvariantViolation, "pending_transaction", "cannot post a pending transaction before bank settlement", "Wait for the feed to settle this hold before posting.", nil)
+			case "posted", "matched":
+				return errfmt.New(errfmt.ExitInvariantViolation, "already_posted", fmt.Sprintf("staged transaction %s is already %s", st.ID, st.Status), "", nil)
+			default:
+				return errfmt.New(errfmt.ExitInvariantViolation, "invalid_staged_status", fmt.Sprintf("staged transaction %s changed status before posting", st.ID), "", nil)
+			}
+		}
+
+		in, err := s.stagedPostInput(ctx, tx, ent, st, targetAccountCode, feeAccountCode, memo, fxRate)
+		if err != nil {
+			return err
+		}
+		entry, err = s.postEntryTx(ctx, tx, actor, ent, in, hashJSON(in), nil)
+		if err != nil {
+			return err
+		}
+		link := s.db.Rebind(`UPDATE staged_transactions SET matched_entry_id = ?, updated_at = ? WHERE entity_id = ? AND id = ?`)
+		if _, err := tx.ExecContext(ctx, link, entry.ID, time.Now().UTC().Format(time.RFC3339), ent.ID, st.ID); err != nil {
+			return fmt.Errorf("link staged transaction: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
 		return JournalEntry{}, err
 	}
+	return entry, nil
+}
+
+func (s *Service) stagedPostInput(ctx context.Context, tx *sql.Tx, ent Entity, st StagedTransaction, targetAccountCode, feeAccountCode, memo, fxRate string) (PostEntryInput, error) {
+	src, _, err := s.getSourceWithCipher(ctx, tx, ent, st.SourceID)
+	if err != nil {
+		return PostEntryInput{}, err
+	}
 	if src.LedgerAccountCode == nil || *src.LedgerAccountCode == "" {
-		return JournalEntry{}, errfmt.New(errfmt.ExitConfig, "source_missing_account", fmt.Sprintf("source %q is not mapped to a ledger account", src.Name), "", nil)
+		return PostEntryInput{}, errfmt.New(errfmt.ExitConfig, "source_missing_account", fmt.Sprintf("source %q is not mapped to a ledger account", src.Name), "", nil)
 	}
 	bankCode := *src.LedgerAccountCode
 
@@ -629,7 +1202,7 @@ func (s *Service) PostStagedTransaction(ctx context.Context, actor auth.Actor, e
 		targetCode = *st.SuggestedAccountCode
 	}
 	if targetCode == "" {
-		return JournalEntry{}, errfmt.New(errfmt.ExitUsage, "account_required", "target_account_code is required (no rule suggestion found)", "", nil)
+		return PostEntryInput{}, errfmt.New(errfmt.ExitUsage, "account_required", "target_account_code is required (no rule suggestion found)", "", nil)
 	}
 
 	lines := buildStagedJournalLines(bankCode, targetCode, feeAccountCode, st, fxRate)
@@ -641,36 +1214,29 @@ func (s *Service) PostStagedTransaction(ctx context.Context, actor auth.Actor, e
 		desc = fmt.Sprintf("Bank feed %s", st.ExternalID)
 	}
 
-	in := PostEntryInput{
+	// Mint a fresh idempotency key if a prior post of this staged row was reversed and reopened.
+	idemKey := "staged:" + st.ID
+	var priorIdemCount int
+	countIdemQ := s.db.Rebind(`SELECT COUNT(*) FROM idempotency_keys WHERE entity_id = ? AND (idem_key = ? OR idem_key LIKE ?)`)
+	if err := tx.QueryRowContext(ctx, countIdemQ, ent.ID, idemKey, idemKey+":r%").Scan(&priorIdemCount); err != nil {
+		return PostEntryInput{}, fmt.Errorf("count staged posting keys: %w", err)
+	}
+	if priorIdemCount > 0 {
+		idemKey = fmt.Sprintf("%s:r%d", idemKey, priorIdemCount+1)
+	}
+
+	return PostEntryInput{
 		EntryDate:      st.TransactionDate,
 		EntryKind:      domain.EntryKindStandard,
 		Description:    desc,
 		Reference:      st.ExternalID,
-		IdempotencyKey: "staged:" + st.ID,
+		IdempotencyKey: idemKey,
 		Lines:          lines,
-	}
-
-	var entry JournalEntry
-	err = s.withTx(ctx, func(tx *sql.Tx) error {
-		var postErr error
-		entry, postErr = s.postEntryTx(ctx, tx, actor, ent, in, hashJSON(in), nil)
-		if postErr != nil {
-			return postErr
-		}
-		now := time.Now().UTC().Format(time.RFC3339)
-		upd := s.db.Rebind(`UPDATE staged_transactions SET status = 'posted', matched_entry_id = ?, updated_at = ? WHERE id = ?`)
-		if _, err := tx.ExecContext(ctx, upd, entry.ID, now, st.ID); err != nil {
-			return fmt.Errorf("mark staged posted: %w", err)
-		}
-		return nil
-	})
-	if err != nil {
-		return JournalEntry{}, err
-	}
-	return entry, nil
+	}, nil
 }
 
-// MatchStagedTransaction links a staged bank item to an existing posted JournalEntry (preventing double-posting).
+// MatchStagedTransaction links an unmatched staged bank item to an existing posted JournalEntry
+// after verifying status, posted state, source ledger account, and exact amount/direction match.
 func (s *Service) MatchStagedTransaction(ctx context.Context, actor auth.Actor, entitySlug, stagedID, entryID string) (StagedTransaction, error) {
 	if err := actor.Authorize(auth.PermEntryPost, entitySlug); err != nil {
 		return StagedTransaction{}, err
@@ -679,24 +1245,111 @@ func (s *Service) MatchStagedTransaction(ctx context.Context, actor auth.Actor, 
 	if err != nil {
 		return StagedTransaction{}, err
 	}
-	st, err := s.getStagedByID(ctx, ent, stagedID)
+	st, err := s.getStagedByID(ctx, s.db.SQL, ent, stagedID)
 	if err != nil {
 		return StagedTransaction{}, err
 	}
-	if st.Status == "pending" {
-		return StagedTransaction{}, errfmt.New(errfmt.ExitInvariantViolation, "pending_transaction", "cannot match a pending transaction", "", nil)
+	switch st.Status {
+	case "pending":
+		return StagedTransaction{}, errfmt.New(errfmt.ExitInvariantViolation, "pending_transaction", "cannot match a pending transaction before bank settlement", "", nil)
+	case "posted", "matched":
+		return StagedTransaction{}, errfmt.New(errfmt.ExitInvariantViolation, "already_posted", fmt.Sprintf("staged transaction %s is already %s", st.ID, st.Status), "", nil)
+	case "unmatched":
+		// OK
+	default:
+		return StagedTransaction{}, errfmt.New(errfmt.ExitInvariantViolation, "invalid_staged_status", fmt.Sprintf("only unmatched staged transactions can be matched (status=%s)", st.Status), "", nil)
 	}
-	if _, err := s.getEntryByID(ctx, s.db.SQL, ent, entryID); err != nil {
+
+	entry, err := s.getEntryByID(ctx, s.db.SQL, ent, entryID)
+	if err != nil {
 		return StagedTransaction{}, err
+	}
+	if entry.Status != domain.EntryStatusPosted {
+		return StagedTransaction{}, errfmt.New(errfmt.ExitInvariantViolation, "entry_not_posted", fmt.Sprintf("journal entry %s is not posted (status=%s)", entry.ID, entry.Status), "", nil)
+	}
+
+	src, _, err := s.getSourceWithCipher(ctx, s.db.SQL, ent, st.SourceID)
+	if err != nil {
+		return StagedTransaction{}, err
+	}
+
+	absAmt := st.Amount.AmountMinor
+	expectedDir := domain.DirectionDebit
+	if absAmt < 0 {
+		absAmt = -absAmt
+		expectedDir = domain.DirectionCredit
+	}
+	hasAccount := src.LedgerAccountCode != nil && *src.LedgerAccountCode != ""
+	matchedLine := false
+	for _, ln := range entry.Lines {
+		if hasAccount {
+			if ln.AccountCode != *src.LedgerAccountCode || ln.Direction != expectedDir {
+				continue
+			}
+		}
+		if ln.Native.Currency == st.Amount.Currency && ln.Native.AmountMinor == absAmt {
+			matchedLine = true
+			break
+		}
+	}
+	if !matchedLine {
+		amtDisp, _ := domain.Money{AmountMinor: absAmt, Currency: st.Amount.Currency}.FormatDecimal()
+		if hasAccount {
+			return StagedTransaction{}, errfmt.New(
+				errfmt.ExitInvariantViolation,
+				"match_mismatch",
+				fmt.Sprintf("journal entry #%d has no matching %s leg of %s %s on account %s", entry.EntryNumber, expectedDir, amtDisp, st.Amount.Currency, *src.LedgerAccountCode),
+				"Pick a posted entry touching the source's ledger account with the same direction and exact amount.",
+				nil,
+			)
+		}
+		return StagedTransaction{}, errfmt.New(
+			errfmt.ExitInvariantViolation,
+			"match_mismatch",
+			fmt.Sprintf("journal entry #%d has no line matching %s %s", entry.EntryNumber, amtDisp, st.Amount.Currency),
+			"Pick a posted entry with the exact transaction amount and currency.",
+			nil,
+		)
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	err = s.withTx(ctx, func(tx *sql.Tx) error {
-		upd := s.db.Rebind(`UPDATE staged_transactions SET status = 'matched', matched_entry_id = ?, updated_at = ? WHERE id = ?`)
-		if _, err := tx.ExecContext(ctx, upd, entryID, now, st.ID); err != nil {
+		// Claim the SQLite writer first. Defer the link so concurrent PostgreSQL
+		// matches don't both take a foreign-key lock and then try to upgrade it.
+		upd := s.db.Rebind(`UPDATE staged_transactions SET status = 'matched'
+			WHERE entity_id = ? AND id = ? AND status = ?`)
+		res, err := tx.ExecContext(ctx, upd, ent.ID, st.ID, st.Status)
+		if err != nil {
 			return fmt.Errorf("mark staged matched: %w", err)
 		}
-		_, err := s.appendAuditTx(ctx, tx, actor, &ent.ID, "staged.match", "staged_transaction", st.ID, st, map[string]string{"matched_entry_id": entryID})
+		if err := s.checkStagedUpdate(ctx, tx, ent, st.ID, res); err != nil {
+			return err
+		}
+		if s.db.Dialect == store.DialectPostgres {
+			// Serialize with other matches and the reversal's foreign-key check.
+			lock := s.db.Rebind(`SELECT id FROM journal_entries WHERE entity_id = ? AND id = ? FOR UPDATE`)
+			if _, err := tx.ExecContext(ctx, lock, ent.ID, entryID); err != nil {
+				return fmt.Errorf("lock journal entry: %w", err)
+			}
+		}
+		check := s.db.Rebind(`SELECT
+			EXISTS (SELECT 1 FROM journal_entries WHERE entity_id = ? AND reverses_entry_id = ?),
+			EXISTS (SELECT 1 FROM staged_transactions WHERE entity_id = ? AND source_id = ? AND matched_entry_id = ?)`)
+		var reversed, matched bool
+		if err := tx.QueryRowContext(ctx, check, ent.ID, entryID, ent.ID, st.SourceID, entryID).Scan(&reversed, &matched); err != nil {
+			return fmt.Errorf("check staged match: %w", err)
+		}
+		if reversed {
+			return errfmt.New(errfmt.ExitInvariantViolation, "already_reversed", fmt.Sprintf("entry %s has already been reversed", entryID), "", nil)
+		}
+		if matched {
+			return errfmt.New(errfmt.ExitInvariantViolation, "entry_already_matched", fmt.Sprintf("journal entry #%d is already matched to another item from this source", entry.EntryNumber), "", nil)
+		}
+		link := s.db.Rebind(`UPDATE staged_transactions SET matched_entry_id = ?, updated_at = ? WHERE entity_id = ? AND id = ?`)
+		if _, err := tx.ExecContext(ctx, link, entryID, now, ent.ID, st.ID); err != nil {
+			return fmt.Errorf("link staged transaction: %w", err)
+		}
+		_, err = s.appendAuditTx(ctx, tx, actor, &ent.ID, "staged.match", "staged_transaction", st.ID, st, map[string]string{"matched_entry_id": entryID})
 		return err
 	})
 	if err != nil {
@@ -717,21 +1370,26 @@ func (s *Service) IgnoreStagedTransaction(ctx context.Context, actor auth.Actor,
 	if err != nil {
 		return StagedTransaction{}, err
 	}
-	st, err := s.getStagedByID(ctx, ent, stagedID)
+	st, err := s.getStagedByID(ctx, s.db.SQL, ent, stagedID)
 	if err != nil {
 		return StagedTransaction{}, err
 	}
-	if st.Status == "posted" {
-		return StagedTransaction{}, errfmt.New(errfmt.ExitInvariantViolation, "already_posted", "posted staged transaction cannot be ignored; reverse its journal entry instead", "", nil)
+	if st.Status == "posted" || st.Status == "matched" {
+		return StagedTransaction{}, errfmt.New(errfmt.ExitInvariantViolation, "already_posted", fmt.Sprintf("%s staged transaction cannot be ignored; reverse its journal entry instead", st.Status), "", nil)
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	err = s.withTx(ctx, func(tx *sql.Tx) error {
-		upd := s.db.Rebind(`UPDATE staged_transactions SET status = 'ignored', updated_at = ? WHERE id = ?`)
-		if _, err := tx.ExecContext(ctx, upd, now, st.ID); err != nil {
+		upd := s.db.Rebind(`UPDATE staged_transactions SET status = 'ignored', updated_at = ?
+			WHERE entity_id = ? AND id = ? AND status = ?`)
+		res, err := tx.ExecContext(ctx, upd, now, ent.ID, st.ID, st.Status)
+		if err != nil {
 			return fmt.Errorf("mark staged ignored: %w", err)
 		}
-		_, err := s.appendAuditTx(ctx, tx, actor, &ent.ID, "staged.ignore", "staged_transaction", st.ID, st, map[string]string{"reason": reason})
+		if err := s.checkStagedUpdate(ctx, tx, ent, st.ID, res); err != nil {
+			return err
+		}
+		_, err = s.appendAuditTx(ctx, tx, actor, &ent.ID, "staged.ignore", "staged_transaction", st.ID, st, map[string]string{"reason": reason})
 		return err
 	})
 	if err != nil {
@@ -740,6 +1398,24 @@ func (s *Service) IgnoreStagedTransaction(ctx context.Context, actor auth.Actor,
 	st.Status = "ignored"
 	st.UpdatedAt = now
 	return st, nil
+}
+
+func (s *Service) checkStagedUpdate(ctx context.Context, tx *sql.Tx, ent Entity, id string, res sql.Result) error {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("count updated staged transactions: %w", err)
+	}
+	if n == 1 {
+		return nil
+	}
+	st, err := s.getStagedByID(ctx, tx, ent, id)
+	if err != nil {
+		return err
+	}
+	if st.Status == "posted" || st.Status == "matched" {
+		return errfmt.New(errfmt.ExitInvariantViolation, "already_posted", fmt.Sprintf("staged transaction %s is already %s", st.ID, st.Status), "", nil)
+	}
+	return errfmt.New(errfmt.ExitInvariantViolation, "invalid_staged_status", fmt.Sprintf("staged transaction %s changed status during review", st.ID), "", nil)
 }
 
 func buildStagedJournalLines(bankCode, targetCode, feeCode string, st StagedTransaction, fxRate string) []JournalLineInput {
@@ -873,7 +1549,7 @@ func (s *Service) listActiveRules(ctx context.Context, entityID string) ([]Categ
 	return out, nil
 }
 
-func (s *Service) getSourceWithCipher(ctx context.Context, ent Entity, sourceID string) (Source, string, error) {
+func (s *Service) getSourceWithCipher(ctx context.Context, db queryRower, ent Entity, sourceID string) (Source, string, error) {
 	q := s.db.Rebind(`SELECT s.id, s.entity_id, s.name, s.adapter, s.ledger_account_id, a.code, s.external_account_id,
 		s.institution_name, s.account_mask, s.config_json, s.sync_cursor, s.status, s.last_synced_at, s.created_at, s.credentials_ciphertext
 		FROM sources s
@@ -883,7 +1559,7 @@ func (s *Service) getSourceWithCipher(ctx context.Context, ent Entity, sourceID 
 		src                                                                 Source
 		acctID, acctCode, extID, inst, mask, cursor, lastSynced, cipherText sql.NullString
 	)
-	err := s.db.SQL.QueryRowContext(ctx, q, ent.ID, sourceID, sourceID).Scan(
+	err := db.QueryRowContext(ctx, q, ent.ID, sourceID, sourceID).Scan(
 		&src.ID, &src.EntityID, &src.Name, &src.Adapter, &acctID, &acctCode, &extID,
 		&inst, &mask, &src.ConfigJSON, &cursor, &src.Status, &lastSynced, &src.CreatedAt, &cipherText,
 	)
@@ -926,12 +1602,14 @@ func scanSource(sc scanner, entitySlug string) (Source, error) {
 	return src, nil
 }
 
-func (s *Service) getStagedByID(ctx context.Context, ent Entity, stagedID string) (StagedTransaction, error) {
-	q := s.db.Rebind(`SELECT id, entity_id, source_id, raw_event_id, external_id, pending_external_id, status, transaction_date,
-		authorized_date, amount_minor, currency, fee_minor, counterparty_name, memo, suggested_account_code,
-		suggested_rule_id, matched_entry_id, proposal_id, fuzzy_duplicate_of, created_at, updated_at
-		FROM staged_transactions WHERE entity_id = ? AND id = ?`)
-	st, err := scanStagedTxn(s.db.SQL.QueryRowContext(ctx, q, ent.ID, stagedID), ent.Slug)
+func (s *Service) getStagedByID(ctx context.Context, db queryRower, ent Entity, stagedID string) (StagedTransaction, error) {
+	q := s.db.Rebind(`SELECT st.id, st.entity_id, st.source_id, st.raw_event_id, st.external_id, st.pending_external_id, st.status, st.transaction_date,
+		st.authorized_date, st.amount_minor, st.currency, st.fee_minor, st.counterparty_name, st.memo, st.suggested_account_code,
+		st.suggested_rule_id, st.matched_entry_id, je.entry_number, st.proposal_id, st.fuzzy_duplicate_of, st.created_at, st.updated_at
+		FROM staged_transactions st
+		LEFT JOIN journal_entries je ON je.id = st.matched_entry_id
+		WHERE st.entity_id = ? AND st.id = ?`)
+	st, err := scanStagedTxn(db.QueryRowContext(ctx, q, ent.ID, stagedID), ent.Slug)
 	if errors.Is(err, sql.ErrNoRows) {
 		return StagedTransaction{}, errfmt.New(errfmt.ExitNotFound, "staged_not_found", fmt.Sprintf("staged transaction %q not found", stagedID), "", err)
 	}
@@ -945,13 +1623,14 @@ func scanStagedTxn(sc scanner, entitySlug string) (StagedTransaction, error) {
 	var (
 		st                                                                 StagedTransaction
 		pendID, authDate, suggAcct, suggRule, matchEntry, propID, fuzzyDup sql.NullString
+		matchNum                                                           sql.NullInt64
 		amtMinor                                                           int64
 		ccyStr                                                             string
 	)
 	if err := sc.Scan(
 		&st.ID, &st.EntityID, &st.SourceID, &st.RawEventID, &st.ExternalID, &pendID, &st.Status, &st.TransactionDate,
 		&authDate, &amtMinor, &ccyStr, &st.FeeMinor, &st.CounterpartyName, &st.Memo, &suggAcct,
-		&suggRule, &matchEntry, &propID, &fuzzyDup, &st.CreatedAt, &st.UpdatedAt,
+		&suggRule, &matchEntry, &matchNum, &propID, &fuzzyDup, &st.CreatedAt, &st.UpdatedAt,
 	); err != nil {
 		return StagedTransaction{}, err
 	}
@@ -962,6 +1641,10 @@ func scanStagedTxn(sc scanner, entitySlug string) (StagedTransaction, error) {
 	st.SuggestedAccountCode = nullStrPtr(suggAcct)
 	st.SuggestedRuleID = nullStrPtr(suggRule)
 	st.MatchedEntryID = nullStrPtr(matchEntry)
+	if matchNum.Valid {
+		v := matchNum.Int64
+		st.MatchedEntryNumber = &v
+	}
 	st.ProposalID = nullStrPtr(propID)
 	st.FuzzyDuplicateOf = nullStrPtr(fuzzyDup)
 	return st, nil

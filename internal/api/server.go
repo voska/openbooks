@@ -5,16 +5,21 @@ package api
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
+	"net/netip"
+	"strconv"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/voska/openbooks/internal/auth"
+	"github.com/voska/openbooks/internal/domain"
 	"github.com/voska/openbooks/internal/errfmt"
 	"github.com/voska/openbooks/internal/ledger"
 	booksmcp "github.com/voska/openbooks/internal/mcp"
+	"github.com/voska/openbooks/internal/webui"
 )
 
 type actorCtxKey struct{}
@@ -23,8 +28,17 @@ type actorCtxKey struct{}
 type Options struct {
 	Version string
 	// AllowLocalOwner permits unauthenticated requests to act as local owner.
-	// Only enable for single-user localhost development sessions.
+	// All requests must then come from this machine and, in a browser, from the
+	// UI this server hosts; CORSOrigins is ignored.
 	AllowLocalOwner bool
+	// UIDir serves a custom static SPA directory instead of the embedded Web UI.
+	UIDir string
+	// NoUI disables the Web UI completely (headless API + MCP mode).
+	NoUI bool
+	// UICSS injects an operator-configured CSS skin at /custom.css into the Web UI.
+	UICSS string
+	// CORSOrigins enables cross-origin API access for externally hosted Web UIs.
+	CORSOrigins []string
 }
 
 // Server wires the Huma v2 OpenAPI 3.1 router and authentication middleware
@@ -78,12 +92,127 @@ func New(svc *ledger.Service, opts Options) *Server {
 	// Mount stateless Streamable HTTP MCP 2026-07-28 server at /mcp behind identical Bearer auth.
 	s.mux.Handle("/mcp", booksmcp.NewHTTPHandler(s.svc, s.opts.Version, s.authenticateHTTPRequest))
 
+	// Mount embedded (or --ui-dir / --no-ui) SPA at / with no HTTP method prefix so it
+	// never conflicts with /mcp, while returning JSON 404 for unknown /v1/* paths.
+	s.mux.Handle("/", webui.HandlerWithOptions(webui.Options{
+		Dir:           opts.UIDir,
+		Disabled:      opts.NoUI,
+		CustomCSSPath: opts.UICSS,
+	}))
+
 	return s
 }
 
-// Handler returns the root http.Handler serving /healthz, /v1/*, /v1/openapi.json, and /v1/docs.
+// Handler returns the root http.Handler serving /healthz, /v1/*, /v1/openapi.json, /v1/docs, /mcp, and /.
 func (s *Server) Handler() http.Handler {
-	return s.mux
+	if s.opts.AllowLocalOwner {
+		return localOwnerMiddleware(s.mux)
+	}
+	if len(s.opts.CORSOrigins) == 0 {
+		return s.mux
+	}
+	return corsMiddleware(s.opts.CORSOrigins, s.mux)
+}
+
+// localOwnerMiddleware confines unauthenticated owner access to processes on this
+// machine and the UI this server hosts. It covers reads as well as writes, and
+// checks Host so a DNS name rebound to loopback cannot pass as same-origin.
+func localOwnerMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isLoopbackAddr(r.Host) || !isLoopbackAddr(r.RemoteAddr) || !isSameOrigin(r) {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"type":"urn:openbooks:error:local_only","title":"Forbidden","status":403,"detail":"Local owner mode only accepts requests from the computer this server runs on and, in a browser, from this server's own web UI. On that computer, use the 127.0.0.1 or localhost address; in a browser, type it in directly. To connect from another computer, restart the server without --allow-local-owner and use a token."}`))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isLoopbackAddr reports whether a host with an optional port names this machine.
+func isLoopbackAddr(addr string) bool {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		if host, port, err = net.SplitHostPort(addr + ":80"); err != nil {
+			return false
+		}
+	}
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		return false
+	}
+	ip, err := netip.ParseAddr(host)
+	return strings.EqualFold(host, "localhost") || (err == nil && ip.IsLoopback())
+}
+
+// isSameOrigin accepts requests without browser origin headers, such as the CLI's.
+// Unlike http.CrossOriginProtection it also applies to safe methods, and it does not
+// let Sec-Fetch-Site: none, which browser extensions can send, excuse a foreign Origin.
+func isSameOrigin(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin":
+		return true
+	case "", "none":
+		origin := r.Header.Get("Origin")
+		scheme := "http://"
+		if r.TLS != nil {
+			scheme = "https://"
+		}
+		return origin == "" || strings.EqualFold(origin, scheme+r.Host)
+	default:
+		return false
+	}
+}
+
+func corsMiddleware(rawOrigins []string, next http.Handler) http.Handler {
+	allowAll := false
+	allowed := make(map[string]struct{}, len(rawOrigins))
+	for _, raw := range rawOrigins {
+		for _, part := range strings.Split(raw, ",") {
+			origin := strings.TrimSpace(strings.TrimRight(part, "/"))
+			if origin == "" {
+				continue
+			}
+			if origin == "*" {
+				allowAll = true
+				continue
+			}
+			allowed[strings.ToLower(origin)] = struct{}{}
+		}
+	}
+	if !allowAll && len(allowed) == 0 {
+		return next
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		w.Header().Add("Vary", "Origin")
+
+		matched := ""
+		if origin != "" {
+			if allowAll {
+				matched = "*"
+			} else if _, ok := allowed[strings.ToLower(strings.TrimRight(origin, "/"))]; ok {
+				matched = origin
+			}
+		}
+
+		if matched != "" {
+			w.Header().Set("Access-Control-Allow-Origin", matched)
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, Idempotency-Key")
+			w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition")
+			w.Header().Set("Access-Control-Max-Age", "600")
+		}
+
+		if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+			w.Header().Add("Vary", "Access-Control-Request-Method")
+			w.Header().Add("Vary", "Access-Control-Request-Headers")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 // OpenAPI returns the live OpenAPI 3.1 document generated from Go types.
@@ -224,15 +353,33 @@ func (s *Server) registerSystemRoutes() {
 		}, nil
 	})
 
+	type whoamiBody struct {
+		ID          string            `json:"id"`
+		Label       string            `json:"label"`
+		Role        domain.Role       `json:"role"`
+		Pack        auth.PackName     `json:"pack"`
+		EntityScope []string          `json:"entity_scope,omitempty"`
+		Permissions []auth.Permission `json:"permissions"`
+	}
 	huma.Register(s.humaAPI, huma.Operation{
 		OperationID: "whoami",
 		Method:      http.MethodGet,
 		Path:        "/v1/whoami",
-		Summary:     "Inspect authenticated actor, role, API pack, and entity scope",
+		Summary:     "Inspect authenticated actor, role, API pack, entity scope, and effective permissions",
 		Tags:        []string{"Auth"},
 		Security:    bearerSecurity,
-	}, func(ctx context.Context, _ *struct{}) (*struct{ Body auth.Actor }, error) {
-		return &struct{ Body auth.Actor }{Body: actorFromCtx(ctx)}, nil
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body whoamiBody }, error) {
+		actor := actorFromCtx(ctx)
+		return &struct{ Body whoamiBody }{
+			Body: whoamiBody{
+				ID:          actor.ID,
+				Label:       actor.Label,
+				Role:        actor.Role,
+				Pack:        actor.Pack,
+				EntityScope: actor.EntityScope,
+				Permissions: actor.EffectivePermissions(),
+			},
+		}, nil
 	})
 
 	type packsResp struct {
@@ -331,6 +478,11 @@ func (s *Server) registerSystemRoutes() {
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body ledger.VerifyReport }, error) {
 		rep, err := s.svc.Verify(ctx, actorFromCtx(ctx))
 		if err != nil {
+			var coded *errfmt.CodedError
+			if errors.As(err, &coded) && coded.Code == "verify_failed" {
+				// Return the full diagnostic report with healthy:false and checks intact.
+				return &struct{ Body ledger.VerifyReport }{Body: rep}, nil
+			}
 			return nil, mapError(err)
 		}
 		return &struct{ Body ledger.VerifyReport }{Body: rep}, nil

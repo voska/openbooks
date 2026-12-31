@@ -177,9 +177,14 @@ func (s *Server) registerCLILoginRoutes() {
 	})
 
 	// Clean self-contained HTML browser approval flow for `books login <server-url>`.
+	setLoginHeaders := func(h http.Header) {
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	}
 	s.mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
+		setLoginHeaders(w.Header())
 		code := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("code")))
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		authInputHTML := `<label>Admin / Owner Bearer Token<input name="token" type="password" required placeholder="obk_live_..." autocomplete="off"></label>`
 		if s.opts.AllowLocalOwner {
 			authInputHTML = `<p class="hint">Local owner mode is active — click Approve below to authorize this CLI.</p>`
@@ -206,6 +211,7 @@ button:hover{background:#1f2937}.hint{background:#f3f4f6;padding:.6rem .75rem;bo
 	})
 
 	s.mux.HandleFunc("POST /login/approve", func(w http.ResponseWriter, r *http.Request) {
+		setLoginHeaders(w.Header())
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "invalid form submission", http.StatusBadRequest)
 			return
@@ -226,10 +232,13 @@ button:hover{background:#1f2937}.hint{background:#f3f4f6;padding:.6rem .75rem;bo
 			return
 		}
 		if _, _, err := s.approveLoginSession(r.Context(), actor, code, domain.RoleOwner, auth.PackAll, nil); err != nil {
-			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			status := http.StatusUnprocessableEntity
+			if errfmt.CodeOf(err) == errfmt.ExitForbidden {
+				status = http.StatusForbidden
+			}
+			http.Error(w, err.Error(), status)
 			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = fmt.Fprint(w, `<!doctype html><html><body style="font-family:system-ui;max-width:440px;margin:4rem auto;text-align:center"><h2>CLI Authorized</h2><p>You can close this tab and return to your terminal.</p></body></html>`)
 	})
 }

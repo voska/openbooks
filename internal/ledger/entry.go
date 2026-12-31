@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -111,9 +113,11 @@ type Proposal struct {
 	Status        string         `json:"status"`
 	Payload       PostEntryInput `json:"payload"`
 	ProposerID    string         `json:"proposer_id"`
+	ProposerLabel string         `json:"proposer_label,omitempty"`
 	ProposerRole  string         `json:"proposer_role"`
 	ProposedAt    string         `json:"proposed_at"`
 	ReviewerID    *string        `json:"reviewer_id,omitempty"`
+	ReviewerLabel *string        `json:"reviewer_label,omitempty"`
 	ReviewerRole  *string        `json:"reviewer_role,omitempty"`
 	ReviewNote    *string        `json:"review_note,omitempty"`
 	ResolvedAt    *string        `json:"resolved_at,omitempty"`
@@ -302,6 +306,25 @@ func (s *Service) ListProposals(ctx context.Context, actor auth.Actor, entitySlu
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate proposals: %w", err)
 	}
+	actorIDs := make([]string, 0, len(out)*2)
+	for _, p := range out {
+		actorIDs = append(actorIDs, p.ProposerID)
+		if p.ReviewerID != nil {
+			actorIDs = append(actorIDs, *p.ReviewerID)
+		}
+	}
+	labels := s.resolveActorLabelMap(ctx, actorIDs)
+	for i := range out {
+		if lbl, ok := labels[out[i].ProposerID]; ok {
+			out[i].ProposerLabel = lbl
+		}
+		if out[i].ReviewerID != nil {
+			if lbl, ok := labels[*out[i].ReviewerID]; ok {
+				v := lbl
+				out[i].ReviewerLabel = &v
+			}
+		}
+	}
 	return out, nil
 }
 
@@ -456,6 +479,43 @@ func (s *Service) ReverseEntry(ctx context.Context, actor auth.Actor, entitySlug
 		return JournalEntry{}, errfmt.New(errfmt.ExitInvariantViolation, "already_reversed", fmt.Sprintf("entry %s has already been reversed", orig.ID), "", nil)
 	}
 
+	in := ReversalInput(orig, reverseDate, reason)
+
+	var reversed JournalEntry
+	err = s.withTx(ctx, func(tx *sql.Tx) error {
+		var postErr error
+		reversed, postErr = s.postEntryTx(ctx, tx, actor, ent, in, hashJSON(in), nil)
+		if postErr != nil {
+			return postErr
+		}
+		// Return any linked staged bank feed rows back to unmatched so the user can recategorize and repost.
+		now := time.Now().UTC().Format(time.RFC3339)
+		reopenQ := s.db.Rebind(`UPDATE staged_transactions
+			SET status = 'unmatched', matched_entry_id = NULL, updated_at = ?
+			WHERE entity_id = ? AND matched_entry_id = ? AND status IN ('posted', 'matched')`)
+		res, updErr := tx.ExecContext(ctx, reopenQ, now, ent.ID, orig.ID)
+		if updErr != nil {
+			return fmt.Errorf("reopen staged transactions for reversed entry: %w", updErr)
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			_, auditErr := s.appendAuditTx(ctx, tx, actor, &ent.ID, "staged.reopen", "journal_entry", orig.ID, nil, map[string]any{
+				"reopened_count":    n,
+				"reversal_entry_id": reversed.ID,
+			})
+			if auditErr != nil {
+				return auditErr
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return JournalEntry{}, err
+	}
+	return reversed, nil
+}
+
+// ReversalInput flips a journal entry's lines for preview or posting.
+func ReversalInput(orig JournalEntry, reverseDate, reason string) PostEntryInput {
 	dateStr := strings.TrimSpace(reverseDate)
 	if dateStr == "" {
 		dateStr = orig.EntryDate
@@ -485,31 +545,38 @@ func (s *Service) ReverseEntry(ctx context.Context, actor auth.Actor, entitySlug
 	}
 
 	revID := orig.ID
-	in := PostEntryInput{
+	return PostEntryInput{
 		EntryDate:       dateStr,
 		EntryKind:       domain.EntryKindReversal,
 		Description:     desc,
 		ReversesEntryID: &revID,
 		Lines:           revLines,
 	}
+}
 
-	var reversed JournalEntry
-	err = s.withTx(ctx, func(tx *sql.Tx) error {
-		var postErr error
-		reversed, postErr = s.postEntryTx(ctx, tx, actor, ent, in, hashJSON(in), nil)
-		return postErr
-	})
-	if err != nil {
-		return JournalEntry{}, err
+// EntryInputs prepares both sides without assigning a pair ID.
+func (in IntercompanyInput) EntryInputs() (PostEntryInput, PostEntryInput, error) {
+	if in.FromEntity == in.ToEntity {
+		return PostEntryInput{}, PostEntryInput{}, errfmt.New(errfmt.ExitUsage, "same_entity", "intercompany posting requires two distinct entities", "", nil)
 	}
-	return reversed, nil
+	from := PostEntryInput{
+		EntryDate:   in.EntryDate,
+		EntryKind:   domain.EntryKindStandard,
+		Description: in.Description,
+		Reference:   in.Reference,
+		Lines:       in.FromLines,
+	}
+	to := from
+	to.Lines = in.ToLines
+	return from, to, nil
 }
 
 // PostIntercompany atomically posts paired balanced entries across two entities
 // sharing a single intercompany_pair_id for ASC 810 consolidation eliminations.
 func (s *Service) PostIntercompany(ctx context.Context, actor auth.Actor, in IntercompanyInput) (IntercompanyResult, error) {
-	if in.FromEntity == in.ToEntity {
-		return IntercompanyResult{}, errfmt.New(errfmt.ExitUsage, "same_entity", "intercompany posting requires two distinct entities", "", nil)
+	fromIn, toIn, err := in.EntryInputs()
+	if err != nil {
+		return IntercompanyResult{}, err
 	}
 	if err := actor.Authorize(auth.PermEntryPost, in.FromEntity); err != nil {
 		return IntercompanyResult{}, err
@@ -527,22 +594,8 @@ func (s *Service) PostIntercompany(ctx context.Context, actor auth.Actor, in Int
 	}
 
 	pairID := domain.NewID().String()
-	fromIn := PostEntryInput{
-		EntryDate:          in.EntryDate,
-		EntryKind:          domain.EntryKindStandard,
-		Description:        in.Description,
-		Reference:          in.Reference,
-		IntercompanyPairID: &pairID,
-		Lines:              in.FromLines,
-	}
-	toIn := PostEntryInput{
-		EntryDate:          in.EntryDate,
-		EntryKind:          domain.EntryKindStandard,
-		Description:        in.Description,
-		Reference:          in.Reference,
-		IntercompanyPairID: &pairID,
-		Lines:              in.ToLines,
-	}
+	fromIn.IntercompanyPairID = &pairID
+	toIn.IntercompanyPairID = &pairID
 
 	var res IntercompanyResult
 	res.IntercompanyPairID = pairID
@@ -577,60 +630,155 @@ func (s *Service) GetEntry(ctx context.Context, actor auth.Actor, entitySlug, en
 	return s.getEntryByID(ctx, s.db.SQL, ent, entryID)
 }
 
+// EntryListQuery configures filtering and keyset pagination for journal entries.
+type EntryListQuery struct {
+	FromDate string
+	ToDate   string
+	Search   string
+	Cursor   string
+	Limit    int
+}
+
+// EntryListPage returns a paginated slice of journal entries plus total matching count.
+type EntryListPage struct {
+	Entries    []JournalEntry `json:"entries"`
+	Total      int            `json:"total"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+}
+
 // ListEntries returns recent journal entries for an entity ordered newest first.
 func (s *Service) ListEntries(ctx context.Context, actor auth.Actor, entitySlug, fromDate, toDate string, limit int) ([]JournalEntry, error) {
-	if err := actor.Authorize(auth.PermEntryRead, entitySlug); err != nil {
-		return nil, err
-	}
-	ent, err := s.getEntityBySlug(ctx, s.db.SQL, entitySlug)
+	page, err := s.ListEntriesPage(ctx, actor, entitySlug, EntryListQuery{
+		FromDate: fromDate,
+		ToDate:   toDate,
+		Limit:    limit,
+	})
 	if err != nil {
 		return nil, err
 	}
+	return page.Entries, nil
+}
+
+// ListEntriesPage returns filtered, keyset-paginated journal entries and the total matching count.
+func (s *Service) ListEntriesPage(ctx context.Context, actor auth.Actor, entitySlug string, q EntryListQuery) (EntryListPage, error) {
+	if err := actor.Authorize(auth.PermEntryRead, entitySlug); err != nil {
+		return EntryListPage{}, err
+	}
+	ent, err := s.getEntityBySlug(ctx, s.db.SQL, entitySlug)
+	if err != nil {
+		return EntryListPage{}, err
+	}
+	limit := q.Limit
 	if limit <= 0 || limit > 500 {
 		limit = 50
 	}
 
-	query := `SELECT id FROM journal_entries WHERE entity_id = ?`
+	where := `WHERE entity_id = ?`
 	args := []any{ent.ID}
-	if fromDate != "" {
-		query += ` AND entry_date >= ?`
-		args = append(args, fromDate)
+	if strings.TrimSpace(q.FromDate) != "" {
+		where += ` AND entry_date >= ?`
+		args = append(args, strings.TrimSpace(q.FromDate))
 	}
-	if toDate != "" {
-		query += ` AND entry_date <= ?`
-		args = append(args, toDate)
+	if strings.TrimSpace(q.ToDate) != "" {
+		where += ` AND entry_date <= ?`
+		args = append(args, strings.TrimSpace(q.ToDate))
 	}
-	query += ` ORDER BY entry_date DESC, entry_number DESC LIMIT ?`
-	args = append(args, limit)
-
-	rows, err := s.db.SQL.QueryContext(ctx, s.db.Rebind(query), args...)
-	if err != nil {
-		return nil, fmt.Errorf("list entries: %w", err)
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
-			return nil, fmt.Errorf("scan entry id: %w", err)
+	if search := strings.TrimSpace(q.Search); search != "" {
+		like := "%" + strings.ToLower(search) + "%"
+		numStr := strings.TrimPrefix(search, "#")
+		if num, parseErr := strconv.ParseInt(numStr, 10, 64); parseErr == nil && num > 0 {
+			where += ` AND (entry_number = ? OR LOWER(description) LIKE ? OR LOWER(COALESCE(reference, '')) LIKE ? OR LOWER(COALESCE(memo, '')) LIKE ? OR EXISTS (SELECT 1 FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id WHERE jl.journal_entry_id = journal_entries.id AND (LOWER(a.code) LIKE ? OR LOWER(a.name) LIKE ? OR LOWER(COALESCE(jl.memo, '')) LIKE ?)))`
+			args = append(args, num, like, like, like, like, like, like)
+		} else {
+			where += ` AND (LOWER(description) LIKE ? OR LOWER(COALESCE(reference, '')) LIKE ? OR LOWER(COALESCE(memo, '')) LIKE ? OR EXISTS (SELECT 1 FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id WHERE jl.journal_entry_id = journal_entries.id AND (LOWER(a.code) LIKE ? OR LOWER(a.name) LIKE ? OR LOWER(COALESCE(jl.memo, '')) LIKE ?)))`
+			args = append(args, like, like, like, like, like, like)
 		}
-		ids = append(ids, id)
+	}
+
+	var total int
+	countSQL := `SELECT COUNT(*) FROM journal_entries ` + where
+	if err := s.db.SQL.QueryRowContext(ctx, s.db.Rebind(countSQL), args...).Scan(&total); err != nil {
+		return EntryListPage{}, fmt.Errorf("count entries: %w", err)
+	}
+
+	pageWhere := where
+	pageArgs := append([]any(nil), args...)
+	if cur := strings.TrimSpace(q.Cursor); cur != "" {
+		curDate, curNum, err := decodeEntryCursor(cur)
+		if err != nil {
+			return EntryListPage{}, errfmt.New(errfmt.ExitUsage, "invalid_cursor", err.Error(), "", err)
+		}
+		pageWhere += ` AND (entry_date < ? OR (entry_date = ? AND entry_number < ?))`
+		pageArgs = append(pageArgs, curDate, curDate, curNum)
+	}
+
+	query := `SELECT id, entry_date, entry_number FROM journal_entries ` + pageWhere + ` ORDER BY entry_date DESC, entry_number DESC LIMIT ?`
+	pageArgs = append(pageArgs, limit+1)
+
+	rows, err := s.db.SQL.QueryContext(ctx, s.db.Rebind(query), pageArgs...)
+	if err != nil {
+		return EntryListPage{}, fmt.Errorf("list entries: %w", err)
+	}
+	type rowMeta struct {
+		id   string
+		date string
+		num  int64
+	}
+	var metas []rowMeta
+	for rows.Next() {
+		var m rowMeta
+		if err := rows.Scan(&m.id, &m.date, &m.num); err != nil {
+			_ = rows.Close()
+			return EntryListPage{}, fmt.Errorf("scan entry id: %w", err)
+		}
+		metas = append(metas, m)
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
-		return nil, fmt.Errorf("iterate entries: %w", err)
+		return EntryListPage{}, fmt.Errorf("iterate entries: %w", err)
 	}
 	_ = rows.Close()
 
-	out := make([]JournalEntry, 0, len(ids))
-	for _, id := range ids {
-		e, err := s.getEntryByID(ctx, s.db.SQL, ent, id)
+	var nextCursor string
+	if len(metas) > limit {
+		metas = metas[:limit]
+		last := metas[len(metas)-1]
+		nextCursor = encodeEntryCursor(last.date, last.num)
+	}
+
+	out := make([]JournalEntry, 0, len(metas))
+	for _, m := range metas {
+		e, err := s.getEntryByID(ctx, s.db.SQL, ent, m.id)
 		if err != nil {
-			return nil, err
+			return EntryListPage{}, err
 		}
 		out = append(out, e)
 	}
-	return out, nil
+	return EntryListPage{
+		Entries:    out,
+		Total:      total,
+		NextCursor: nextCursor,
+	}, nil
+}
+
+func encodeEntryCursor(entryDate string, entryNum int64) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf("%s|%d", entryDate, entryNum)))
+}
+
+func decodeEntryCursor(cursor string) (string, int64, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return "", 0, fmt.Errorf("malformed cursor")
+	}
+	parts := strings.SplitN(string(raw), "|", 2)
+	if len(parts) != 2 {
+		return "", 0, fmt.Errorf("malformed cursor")
+	}
+	num, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return "", 0, fmt.Errorf("malformed cursor")
+	}
+	return parts[0], num, nil
 }
 
 func (s *Service) postEntryTx(

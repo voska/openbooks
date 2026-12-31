@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,6 +66,22 @@ func TestFieldCipherEncryptDecryptAndTamper(t *testing.T) {
 	}
 }
 
+func TestTokenManagementRequiresUnscopedActor(t *testing.T) {
+	scopedOwner := auth.Actor{
+		ID:          "token:scoped-owner",
+		Role:        domain.RoleOwner,
+		Pack:        auth.PackAll,
+		EntityScope: []string{"example-studio"},
+	}
+	if err := scopedOwner.Authorize(auth.PermTokenManage, ""); errfmt.CodeOf(err) != errfmt.ExitForbidden {
+		t.Fatalf("expected scoped owner token management to be forbidden, got %v", err)
+	}
+
+	if err := auth.LocalOwnerActor("bootstrap").Authorize(auth.PermTokenManage, ""); err != nil {
+		t.Fatalf("expected unscoped owner token management to remain allowed: %v", err)
+	}
+}
+
 func TestRBACPacksAndTokenStore(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "auth.db"))
@@ -118,4 +135,33 @@ func TestRBACPacksAndTokenStore(t *testing.T) {
 	if _, err := ts.Resolve(ctx, issued.Secret); errfmt.CodeOf(err) != errfmt.ExitAuthRequired {
 		t.Fatalf("expected auth_required after revoke, got %v", err)
 	}
+}
+
+func TestRBACPackDescriptionsMatchGrantedPermissions(t *testing.T) {
+	packs := make(map[auth.PackName]auth.PackSpec)
+	for _, pack := range auth.AllPacks() {
+		packs[pack.Key] = pack
+	}
+
+	check := func(pack auth.PackSpec, perm auth.Permission, granted bool, claim string) {
+		t.Helper()
+		if slices.Contains(pack.Permissions, perm) != granted || !strings.Contains(pack.Description, claim) {
+			t.Errorf("%s: expected %s=%t and disclosure %q, got %+v", pack.Key, perm, granted, claim, pack)
+		}
+	}
+
+	ar := packs[auth.PackARAutomation]
+	check(ar, auth.PermEntryPost, true, "Post any journal entry")
+	check(ar, auth.PermEntryPostAdjusting, false, "unless it is marked as adjusting")
+	check(ar, auth.PermEntryPost, true, "Match or ignore bank-feed transactions")
+	check(ar, auth.PermAttachmentRead, true, "all attachments")
+	check(ar, auth.PermAttachmentWrite, true, "Upload, link and unlink")
+	check(ar, auth.PermPeriodLock, false, "Cannot modify periods")
+	check(ar, auth.PermPeriodReopen, false, "Cannot modify periods")
+	check(ar, auth.PermTokenManage, false, "or tokens")
+
+	tax := packs[auth.PackTaxPreparation]
+	check(tax, auth.PermEntryPost, false, "Post only entries marked as adjusting")
+	check(tax, auth.PermEntryPostAdjusting, true, "any date outside hard-closed periods")
+	check(tax, auth.PermExportTIN, true, "TINs")
 }

@@ -49,13 +49,23 @@ type ConsolidatedRow struct {
 
 // ConsolidatedTrialBalanceReport presents the 4-column GAAP ASC 810 consolidating workpaper.
 type ConsolidatedTrialBalanceReport struct {
-	ParentSlug       string            `json:"parent_slug"`
-	SubsidiarySlugs  []string          `json:"subsidiary_slugs"`
-	EliminationSlugs []string          `json:"elimination_slugs,omitempty"`
-	AsOf             string            `json:"as_of"`
-	Currency         domain.Currency   `json:"currency"`
-	AutoEliminated   bool              `json:"auto_eliminated"`
-	Rows             []ConsolidatedRow `json:"rows"`
+	ParentSlug           string              `json:"parent_slug"`
+	SubsidiarySlugs      []string            `json:"subsidiary_slugs"`
+	EliminationSlugs     []string            `json:"elimination_slugs,omitempty"`
+	AsOf                 string              `json:"as_of"`
+	Currency             domain.Currency     `json:"currency"`
+	AutoEliminated       bool                `json:"auto_eliminated"`
+	ParentBalanced       bool                `json:"parent_balanced"`
+	SubsidiariesBalanced bool                `json:"subsidiaries_balanced"`
+	EliminationsBalanced bool                `json:"eliminations_balanced"`
+	Balanced             bool                `json:"balanced"`
+	ParentDiff           domain.MoneyDisplay `json:"parent_diff"`
+	SubsidiariesDiff     domain.MoneyDisplay `json:"subsidiaries_diff"`
+	EliminationsDiff     domain.MoneyDisplay `json:"eliminations_diff"`
+	ConsolidatedDiff     domain.MoneyDisplay `json:"consolidated_diff"`
+	TotalDebit           domain.MoneyDisplay `json:"total_debit"`
+	TotalCredit          domain.MoneyDisplay `json:"total_credit"`
+	Rows                 []ConsolidatedRow   `json:"rows"`
 }
 
 // TrialBalance computes a deterministic Trial Balance through asOfDate (inclusive).
@@ -327,9 +337,25 @@ func (s *Service) ConsolidatedTrialBalance(ctx context.Context, actor auth.Actor
 	sort.Strings(codes)
 
 	rowsOut := make([]ConsolidatedRow, 0, len(codes))
+	var parDiff, subDiff, elimDiff, consDiff, consDr, consCr int64
 	for _, c := range codes {
 		a := byCode[c]
 		cons := a.par + a.sub + a.elim
+		// Signed in debit direction so debits (+) + credits (-) == 0 proves each column foots cleanly.
+		sign := int64(1)
+		if a.aType.NormalBalance() == domain.DirectionCredit {
+			sign = -1
+		}
+		parDiff += sign * a.par
+		subDiff += sign * a.sub
+		elimDiff += sign * a.elim
+		signedCons := sign * cons
+		consDiff += signedCons
+		if signedCons > 0 {
+			consDr += signedCons
+		} else if signedCons < 0 {
+			consCr += -signedCons
+		}
 		pDisp, _ := domain.Money{AmountMinor: a.par, Currency: parent.FunctionalCurrency}.Display()
 		sDisp, _ := domain.Money{AmountMinor: a.sub, Currency: parent.FunctionalCurrency}.Display()
 		eDisp, _ := domain.Money{AmountMinor: a.elim, Currency: parent.FunctionalCurrency}.Display()
@@ -345,13 +371,30 @@ func (s *Service) ConsolidatedTrialBalance(ctx context.Context, actor auth.Actor
 		})
 	}
 
+	totDrDisp, _ := domain.Money{AmountMinor: consDr, Currency: parent.FunctionalCurrency}.Display()
+	totCrDisp, _ := domain.Money{AmountMinor: consCr, Currency: parent.FunctionalCurrency}.Display()
+	parDiffDisp, _ := domain.Money{AmountMinor: parDiff, Currency: parent.FunctionalCurrency}.Display()
+	subDiffDisp, _ := domain.Money{AmountMinor: subDiff, Currency: parent.FunctionalCurrency}.Display()
+	elimDiffDisp, _ := domain.Money{AmountMinor: elimDiff, Currency: parent.FunctionalCurrency}.Display()
+	consDiffDisp, _ := domain.Money{AmountMinor: consDiff, Currency: parent.FunctionalCurrency}.Display()
+
 	return ConsolidatedTrialBalanceReport{
-		ParentSlug:       parent.Slug,
-		SubsidiarySlugs:  subSlugs,
-		EliminationSlugs: elimSlugs,
-		AsOf:             asOfDate,
-		Currency:         parent.FunctionalCurrency,
-		AutoEliminated:   eliminate,
-		Rows:             rowsOut,
+		ParentSlug:           parent.Slug,
+		SubsidiarySlugs:      subSlugs,
+		EliminationSlugs:     elimSlugs,
+		AsOf:                 asOfDate,
+		Currency:             parent.FunctionalCurrency,
+		AutoEliminated:       eliminate,
+		ParentBalanced:       parDiff == 0,
+		SubsidiariesBalanced: subDiff == 0,
+		EliminationsBalanced: elimDiff == 0,
+		Balanced:             consDiff == 0,
+		ParentDiff:           parDiffDisp,
+		SubsidiariesDiff:     subDiffDisp,
+		EliminationsDiff:     elimDiffDisp,
+		ConsolidatedDiff:     consDiffDisp,
+		TotalDebit:           totDrDisp,
+		TotalCredit:          totCrDisp,
+		Rows:                 rowsOut,
 	}, nil
 }
