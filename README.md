@@ -93,6 +93,13 @@ helm upgrade --install openbooks oci://ghcr.io/voska/charts/openbooks \
   -f ./values.yaml
 ```
 
+### Upgrade note: remembered sign-ins
+
+The web UI now remembers your token only if you check **Remember token on this browser** when you sign in. Earlier versions checked the box for you. Tokens that a browser already remembered stay saved after the upgrade:
+
+- On a shared computer, open OpenBooks and choose **Sign out**.
+- If you no longer have access to that browser, find the token's ID with `books token list` and run `books token revoke <id>`.
+
 ## Import from QuickBooks
 
 ```bash

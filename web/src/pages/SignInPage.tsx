@@ -11,7 +11,7 @@ export function SignInPage() {
   const from = (location.state as { from?: string } | null)?.from ?? '/';
 
   const [token, setToken] = useState('');
-  const [remember, setRemember] = useState(true);
+  const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,14 +74,21 @@ export function SignInPage() {
             </span>
           </div>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={(e) => setRemember(e.target.checked)}
-            />
-            <span className="t-meta">Remember token on this browser</span>
-          </label>
+          <div className="field">
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                aria-describedby="obk-remember-help"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+              />
+              <span className="field-label">Remember token on this browser</span>
+            </label>
+            <span id="obk-remember-help" className="t-meta muted" style={{ paddingLeft: '24px' }}>
+              If checked, your token stays on this browser until you sign out. Don’t check this on a shared computer. If
+              unchecked, you sign in again in each new tab.
+            </span>
+          </div>
 
           <button type="submit" className="btn btn-primary btn-full" disabled={busy}>
             {busy ? 'Signing in…' : 'Sign in'}
