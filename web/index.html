@@ -7,17 +7,7 @@
     <meta name="theme-color" content="#090E10" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>OpenBooks</title>
-    <script>
-      (function () {
-        try {
-          var pref = localStorage.getItem('obk_theme');
-          var dark =
-            pref === 'dark' ||
-            (pref !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          if (dark) document.documentElement.setAttribute('data-theme', 'dark');
-        } catch (e) {}
-      })();
-    </script>
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>

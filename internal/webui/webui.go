@@ -14,6 +14,12 @@ import (
 	"strings"
 )
 
+// embeddedCSP covers only the bundled app. A --ui-dir frontend may rely on inline
+// scripts or other origins, so it gets no policy. blob: serves receipt previews, and
+// data: lets a --ui-css skin carry its own images and fonts.
+const embeddedCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
+	"font-src 'self' data:; connect-src 'self'; frame-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
 //go:embed all:dist
 var embeddedFS embed.FS
 
@@ -70,6 +76,8 @@ func HandlerWithOptions(opts Options) http.Handler {
 			return
 		}
 
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+
 		if initErr != nil || rootFS == nil {
 			http.Error(w, "web ui assets unavailable", http.StatusInternalServerError)
 			return
@@ -117,6 +125,9 @@ func HandlerWithOptions(opts Options) http.Handler {
 			indexBytes = injectCustomCSSLink(indexBytes)
 		}
 
+		if opts.Dir == "" {
+			w.Header().Set("Content-Security-Policy", embeddedCSP)
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.WriteHeader(http.StatusOK)
