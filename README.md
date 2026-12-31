@@ -60,10 +60,10 @@ All money values are stored as integer minor units (`int64`), never floating-poi
 
 `books verify` checks the SHA-256 audit hash chain, posted entry balances, and intercompany pairs. Older CLIs can exit 0 even when a v0.2.0 server reports `"healthy": false`. Upgrade the CLI to match the server.
 
-In automation, require both exit 0 and `"healthy": true`. Set `BOOKS_SERVER` to the server URL and check the report with `jq`.
+In automation, require both exit 0 and `"healthy": true`. Set `BOOKS_SERVER` to the server URL and `BOOKS_TOKEN` to a token for that server, then check the report with `jq`. The example ignores saved profiles and `BOOKS_DB`, because a database set in either one overrides `--server`.
 
 ```sh
-report=$(books verify --server "${BOOKS_SERVER:?}" --json --results-only) &&
+report=$(BOOKS_CONFIG=/dev/null BOOKS_DB= books verify --server "${BOOKS_SERVER:?}" --json --results-only) &&
   printf '%s\n' "$report" | jq -e '.healthy == true'
 ```
 
