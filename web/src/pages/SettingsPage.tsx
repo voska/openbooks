@@ -16,6 +16,7 @@ import { buildEntityTree } from '../components/Shell';
 import { ApiError, api } from '../lib/api';
 import { useApp, usePageHeader } from '../lib/appContext';
 import { formatDateCompact, formatTaxForm, formatTimeHHMM } from '../lib/dates';
+import settingsOptions from '../lib/settingsOptions.json';
 import type {
   Account,
   CategorizationRule,
@@ -74,8 +75,8 @@ export function SettingsPage() {
 
   const [addingToken, setAddingToken] = useState(false);
   const [tokLabel, setTokLabel] = useState('');
-  const [tokRole, setTokRole] = useState('agent_proposer');
-  const [tokPack, setTokPack] = useState('agent-proposer');
+  const [tokRole, setTokRole] = useState(settingsOptions.defaultToken.role);
+  const [tokPack, setTokPack] = useState(settingsOptions.defaultToken.pack);
   const [newlyIssued, setNewlyIssued] = useState<IssuedToken | null>(null);
 
   const [addingDim, setAddingDim] = useState(false);
@@ -793,19 +794,17 @@ export function SettingsPage() {
             <div className="field">
               <label className="field-label">Entity type</label>
               <select className="select" value={entType} onChange={(e) => setEntType(e.target.value)}>
-                <option value="smllc">SMLLC</option>
-                <option value="partnership">Partnership</option>
-                <option value="s_corp">S-Corp</option>
-                <option value="c_corp">C-Corp</option>
+                {settingsOptions.entityTypes.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
               </select>
             </div>
             <div className="field">
               <label className="field-label">Tax form</label>
               <select className="select" value={entTaxForm} onChange={(e) => setEntTaxForm(e.target.value)}>
-                <option value="schedule_c">Schedule C</option>
-                <option value="1065">Form 1065</option>
-                <option value="1120s">Form 1120-S</option>
-                <option value="1120">Form 1120</option>
+                {settingsOptions.taxForms.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
               </select>
             </div>
           </div>
@@ -840,19 +839,17 @@ export function SettingsPage() {
           <div className="field">
             <label className="field-label">Role</label>
             <select className="select" value={tokRole} onChange={(e) => setTokRole(e.target.value)}>
-              <option value="agent_proposer">agent_proposer</option>
-              <option value="accountant">accountant</option>
-              <option value="cpa_readonly">cpa_readonly</option>
-              <option value="owner">owner</option>
+              {settingsOptions.tokenRoles.map((role) => (
+                <option key={role} value={role}>{role}</option>
+              ))}
             </select>
           </div>
           <div className="field">
             <label className="field-label">Permission pack</label>
             <select className="select" value={tokPack} onChange={(e) => setTokPack(e.target.value)}>
-              <option value="agent-proposer">agent-proposer</option>
-              <option value="reporting-only">reporting-only</option>
-              <option value="bookkeeping">bookkeeping</option>
-              <option value="all">all</option>
+              {settingsOptions.tokenPacks.map((pack) => (
+                <option key={pack} value={pack}>{pack}</option>
+              ))}
             </select>
           </div>
         </form>
