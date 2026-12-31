@@ -120,7 +120,7 @@ export function ProfitChart({
   // Closing locks every month through a date, so the open months are the ones after the last closed one.
   const openFrom = months.map((m) => m.closed).lastIndexOf(true) + 1;
   const hasOpen = openFrom < months.length;
-  const padBottom = hasOpen ? 38 : 26;
+  const padBottom = hasOpen ? 41 : 26;
   const chartHeight = (compact ? 186 : 216) + (compact && hasOpen ? 8 : 0);
   const padLeft = compact ? 44 : 50;
   const padRight = 14;
@@ -311,14 +311,14 @@ export function ProfitChart({
             <line
               x1={padLeft + openFrom * slotW + 2}
               x2={padLeft + plotW - 2}
-              y1={padTop + plotH + 23}
-              y2={padTop + plotH + 23}
+              y1={padTop + plotH + 27}
+              y2={padTop + plotH + 27}
               stroke="var(--accent)"
               className="profit-open-span"
             />
             <text
               x={padLeft + ((openFrom + months.length) / 2) * slotW}
-              y={padTop + plotH + 35}
+              y={padTop + plotH + 38}
               textAnchor="middle"
               className="profit-axis-open-sub"
             >
