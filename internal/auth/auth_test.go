@@ -137,15 +137,15 @@ func TestRBACPacksAndTokenStore(t *testing.T) {
 }
 
 func TestRBACPackDescriptionsMatchGrantedPermissions(t *testing.T) {
-	var descriptions = make(map[auth.PackName]string)
+	descriptions := make(map[auth.PackName]string)
 	for _, pack := range auth.AllPacks() {
 		descriptions[pack.Key] = pack.Description
 	}
 
-	if got, want := descriptions[auth.PackARAutomation], "Read/post any journal entry and inspect AR reports without modifying periods or tokens."; got != want {
-		t.Fatalf("ar-automation description = %q, want %q", got, want)
+	if got, want := descriptions[auth.PackARAutomation], "Read journal entries and reports. Post any journal entry unless it is marked as adjusting. Cannot modify periods or tokens."; got != want {
+		t.Errorf("ar-automation description = %q, want %q", got, want)
 	}
-	if got, want := descriptions[auth.PackTaxPreparation], "Read books, reports, reconciliations, and tax exports; post entries marked as adjusting on any date that is not hard-closed; reveal and export TINs."; got != want {
-		t.Fatalf("tax-preparation description = %q, want %q", got, want)
+	if got, want := descriptions[auth.PackTaxPreparation], "Read books, reports, reconciliations, and tax exports. Post only entries marked as adjusting on any date outside hard-closed periods. Reveal and export TINs."; got != want {
+		t.Errorf("tax-preparation description = %q, want %q", got, want)
 	}
 }
