@@ -194,9 +194,9 @@ type stagedConn struct {
 	beforeBegin func()
 }
 
-func (c stagedConn) Begin() (driver.Tx, error) {
+func (c stagedConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
 	c.beforeBegin()
-	return c.Conn.Begin()
+	return c.Conn.(driver.ConnBeginTx).BeginTx(ctx, opts)
 }
 
 func TestStagedReviewVsPost(t *testing.T) {
