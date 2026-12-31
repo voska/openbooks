@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"testing"
 
@@ -78,6 +79,68 @@ func doJSON(t *testing.T, ts *httptest.Server, method, path, token string, heade
 		t.Fatalf("read body: %v", err)
 	}
 	return resp.StatusCode, raw
+}
+
+func TestScopedOwnerCannotManageTokensOrApproveLogin(t *testing.T) {
+	ts, _, ownerToken := setupTestServer(t)
+	input := auth.IssueTokenInput{
+		Label: "scoped-owner", Role: domain.RoleOwner, Pack: auth.PackAll,
+		EntityScope: []string{"example-holdings"},
+	}
+	status, raw := doJSON(t, ts, http.MethodPost, "/v1/tokens", ownerToken, nil, input)
+	var scoped auth.IssuedToken
+	if status != http.StatusCreated || json.Unmarshal(raw, &scoped) != nil || scoped.Secret == "" {
+		t.Fatalf("issue scoped owner failed (HTTP %d)", status)
+	}
+
+	status, raw = doJSON(t, ts, http.MethodPost, "/v1/auth/login-sessions", "", nil, struct{}{})
+	var session struct {
+		ID   string `json:"session_id"`
+		Code string `json:"user_code"`
+	}
+	if status != http.StatusCreated || json.Unmarshal(raw, &session) != nil || session.ID == "" || session.Code == "" {
+		t.Fatalf("create login session failed (HTTP %d)", status)
+	}
+
+	input.EntityScope = nil
+	approve := "/v1/auth/login-sessions/" + session.ID + "/approve"
+	revoke := "/v1/tokens/" + scoped.ID + "/revoke"
+	for _, req := range []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodPost, "/v1/tokens", input},
+		{http.MethodGet, "/v1/tokens", nil},
+		{http.MethodPost, approve, struct{}{}},
+		{http.MethodPost, revoke, nil},
+	} {
+		status, _ := doJSON(t, ts, req.method, req.path, scoped.Secret, nil, req.body)
+		if status != http.StatusForbidden {
+			t.Errorf("scoped %s %s got %d want 403", req.method, req.path, status)
+		}
+	}
+
+	resp, err := ts.Client().PostForm(ts.URL+"/login/approve", url.Values{"code": {session.Code}, "token": {scoped.Secret}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("scoped browser approval got %d want 403", resp.StatusCode)
+	}
+
+	status, raw = doJSON(t, ts, http.MethodGet, "/v1/tokens", ownerToken, nil, nil)
+	var list struct {
+		Tokens []auth.TokenRecord `json:"tokens"`
+	}
+	if status != http.StatusOK || json.Unmarshal(raw, &list) != nil || len(list.Tokens) != 2 {
+		t.Fatalf("expected only the two original tokens (HTTP %d, count %d)", status, len(list.Tokens))
+	}
+	for _, token := range list.Tokens {
+		if token.RevokedAt != nil {
+			t.Error("scoped owner revoked a token")
+		}
+	}
 }
 
 func TestOpenAPIAndEndToEndWorkflow(t *testing.T) {
