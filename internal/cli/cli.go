@@ -309,7 +309,11 @@ type Root struct {
 // Dispatch checks the selected command before Kong can run any side effects.
 func (r *Root) Dispatch(kctx *kong.Context) error {
 	if leaf := kctx.Selected(); r.DryRun && leaf != nil && !allowsDryRun(leaf.Path()) {
-		return errfmt.New(errfmt.ExitUsage, "dry_run_unsupported", fmt.Sprintf("books %s does not support --dry-run. Nothing was written.", leaf.Path()), "", nil)
+		name := leaf.Name
+		for parent := leaf.Parent; parent != nil && parent.Type == kong.CommandNode; parent = parent.Parent {
+			name = parent.Name + " " + name
+		}
+		return errfmt.New(errfmt.ExitUsage, "dry_run_unsupported", fmt.Sprintf("books %s does not support --dry-run. Nothing was written.", name), "", nil)
 	}
 	if err := kctx.Run(&r.Globals); err != nil {
 		return fmt.Errorf("%w", err)

@@ -544,7 +544,9 @@ func dryRunRows(previews ...ledger.EntryPreview) [][]string {
 	for _, p := range previews {
 		rows = append(rows, []string{"Preview", p.EntryDate, p.EntitySlug, "", "", ""})
 		rows = append(rows, previewRows(p)...)
-		rows = append(rows, []string{"Total", "", fmt.Sprintf("Balanced %t, locked %t", p.Balanced, p.PeriodLocked), fmtMoney(p.TotalDebit), fmtMoney(p.TotalCredit), ""})
+		if p.TotalDebit.Currency != "" {
+			rows = append(rows, []string{"Total", "", fmt.Sprintf("Balanced %t, locked %t", p.Balanced, p.PeriodLocked), fmtMoney(p.TotalDebit), fmtMoney(p.TotalCredit), ""})
+		}
 		for _, msg := range p.ValidationErrors {
 			rows = append(rows, []string{"Validation", "", msg, "", "", ""})
 		}
