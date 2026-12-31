@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/voska/openbooks/internal/auth"
 	"github.com/voska/openbooks/internal/errfmt"
@@ -207,6 +208,12 @@ func (s *Service) ListAuditLog(ctx context.Context, actor auth.Actor, entitySlug
 		}
 		query += ` WHERE entity_id = ?`
 		args = append(args, ent.ID)
+	} else if len(actor.EntityScope) > 0 {
+		placeholders := strings.TrimRight(strings.Repeat("?,", len(actor.EntityScope)), ",")
+		query += ` WHERE entity_id IN (SELECT id FROM entities WHERE slug IN (` + placeholders + `))`
+		for _, slug := range actor.EntityScope {
+			args = append(args, slug)
+		}
 	}
 	query += ` ORDER BY seq DESC LIMIT ?`
 	args = append(args, limit)
