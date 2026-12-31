@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/xuri/excelize/v2"
@@ -301,6 +302,60 @@ func TestRemoteVerify(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		}, errfmt.ExitRetryable)
 	})
+}
+
+func TestVerifyServerPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	profile := filepath.Join(dir, "config.toml")
+	db := filepath.Join(dir, "books.db")
+	t.Setenv("BOOKS_PROFILE", "")
+	t.Setenv("BOOKS_SERVER", "")
+	t.Setenv("BOOKS_DB", "")
+	t.Setenv("BOOKS_TOKEN", "fictional")
+	if _, _, err := runCLI(t, "init", dir, "--config", profile); err != nil {
+		t.Fatal(err)
+	}
+
+	var requests atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/verify", func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		_ = json.NewEncoder(w).Encode(ledger.VerifyReport{Healthy: false})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	server := []string{"--server", srv.URL}
+	for _, tc := range []struct {
+		name, config, envDB string
+		flags               []string
+		wantRequests        int32
+		wantExit            errfmt.ExitCode
+	}{
+		{"remote only", os.DevNull, "", server, 1, errfmt.ExitInvariantViolation},
+		{"server over profile", profile, "", server, 1, errfmt.ExitInvariantViolation},
+		{"server over env", os.DevNull, db, server, 1, errfmt.ExitInvariantViolation},
+		{"server over both", profile, db, server, 1, errfmt.ExitInvariantViolation},
+		{"profile", profile, "", nil, 0, errfmt.ExitOK},
+		{"env", os.DevNull, db, nil, 0, errfmt.ExitOK},
+		{"both", profile, db, nil, 0, errfmt.ExitOK},
+		{"explicit db", profile, db, []string{"--db", db, "--server", srv.URL}, 0, errfmt.ExitOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("BOOKS_DB", tc.envDB)
+			requests.Store(0)
+			args := []string{"verify", "--config", tc.config, "--json", "--results-only"}
+			out, _, err := runCLI(t, append(args, tc.flags...)...)
+			var report struct{ Healthy *bool }
+			if decodeErr := json.Unmarshal([]byte(out), &report); decodeErr != nil {
+				t.Fatalf("decode verify report: %v", decodeErr)
+			}
+			if got := requests.Load(); got != tc.wantRequests || errfmt.CodeOf(err) != tc.wantExit ||
+				report.Healthy == nil || *report.Healthy != (tc.wantExit == errfmt.ExitOK) {
+				t.Fatalf("requests=%d exit=%d report=%s", got, errfmt.CodeOf(err), out)
+			}
+		})
+	}
 }
 
 func TestInitRespectsExplicitDBFlag(t *testing.T) {
