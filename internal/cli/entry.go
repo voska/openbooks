@@ -275,7 +275,7 @@ func (c *EntryReverseCmd) Run(g *Globals) error {
 		if err != nil {
 			return err
 		}
-		return emitDryRun(g, "entry reverse", entitySlug, prev, prev)
+		return emitResult(g, "entry reverse", entitySlug, prev, previewHeaders, dryRunRows(prev))
 	}
 	rev, err := b.ReverseEntry(ctx, entitySlug, c.ID, c.Date, c.Reason)
 	if err != nil {
@@ -381,7 +381,7 @@ func (c *EntryIntercompanyCmd) Run(g *Globals) error {
 			return err
 		}
 		data := map[string]ledger.EntryPreview{"from": fromPreview, "to": toPreview}
-		return emitDryRun(g, "entry intercompany", "", data, fromPreview, toPreview)
+		return emitResult(g, "entry intercompany", "", data, previewHeaders, dryRunRows(fromPreview, toPreview))
 	}
 	res, err := b.PostIntercompany(ctx, in)
 	if err != nil {
@@ -539,7 +539,7 @@ func emitPreview(g *Globals, cmd, entitySlug string, p ledger.EntryPreview) erro
 
 var previewHeaders = []string{"LINE", "CODE", "ACCOUNT", "DEBIT", "CREDIT", "NATIVE"}
 
-func emitDryRun(g *Globals, cmd, entity string, data any, previews ...ledger.EntryPreview) error {
+func dryRunRows(previews ...ledger.EntryPreview) [][]string {
 	var rows [][]string
 	for _, p := range previews {
 		rows = append(rows, []string{"Preview", p.EntryDate, p.EntitySlug, "", "", ""})
@@ -549,7 +549,7 @@ func emitDryRun(g *Globals, cmd, entity string, data any, previews ...ledger.Ent
 			rows = append(rows, []string{"Validation", "", msg, "", "", ""})
 		}
 	}
-	return emitResult(g, cmd, entity, data, previewHeaders, rows)
+	return rows
 }
 
 func previewRows(p ledger.EntryPreview) [][]string {

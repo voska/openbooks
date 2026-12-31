@@ -183,7 +183,7 @@ func (g *Globals) openService(ctx context.Context) (*ledger.Service, auth.Actor,
 	}
 
 	var svcOpts []ledger.Option
-	if !g.DryRun && strings.TrimSpace(g.S3Endpoint) != "" {
+	if strings.TrimSpace(g.S3Endpoint) != "" {
 		bucket := strings.TrimSpace(g.S3Bucket)
 		if bucket == "" && strings.HasPrefix(strings.TrimSpace(g.BlobsDir), "s3://") {
 			bucket = strings.Trim(strings.TrimPrefix(strings.TrimSpace(g.BlobsDir), "s3://"), "/")
@@ -200,7 +200,7 @@ func (g *Globals) openService(ctx context.Context) (*ledger.Service, auth.Actor,
 			return nil, auth.Actor{}, target, nil, errfmt.New(errfmt.ExitConfig, "s3_config_failed", s3Err.Error(), "", s3Err)
 		}
 		svcOpts = append(svcOpts, ledger.WithBlobStore(s3Store))
-	} else if !g.DryRun {
+	} else {
 		blobDir := strings.TrimSpace(g.BlobsDir)
 		if blobDir == "" && db.Dialect == store.DialectSQLite && target.DB != ":memory:" && !strings.HasPrefix(target.DB, "file:") {
 			blobDir = filepath.Join(filepath.Dir(target.DB), "blobs")
