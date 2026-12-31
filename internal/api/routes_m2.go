@@ -125,6 +125,7 @@ func (s *Server) registerAttachmentRoutes() {
 		}
 		defer func() { _ = rc.Close() }()
 		w.Header().Set("Content-Type", att.MIMEType)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("ETag", fmt.Sprintf("%q", att.SHA256))
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", att.OriginalFilename))
 		_, _ = io.Copy(w, rc)
