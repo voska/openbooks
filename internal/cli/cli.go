@@ -167,17 +167,23 @@ func (g *Globals) openService(ctx context.Context) (*ledger.Service, auth.Actor,
 		)
 	}
 
-	db, err := store.Open(ctx, target.DB)
+	openDB := store.Open
+	if g.DryRun {
+		openDB = store.OpenReadOnly
+	}
+	db, err := openDB(ctx, target.DB)
 	if err != nil {
 		return nil, auth.Actor{}, target, nil, errfmt.New(errfmt.ExitConfig, "db_open_failed", err.Error(), "Verify the database path or PostgreSQL DSN.", err)
 	}
-	if err := db.Migrate(ctx); err != nil {
-		_ = db.Close()
-		return nil, auth.Actor{}, target, nil, errfmt.New(errfmt.ExitGeneral, "migration_failed", err.Error(), "", err)
+	if !g.DryRun {
+		if err := db.Migrate(ctx); err != nil {
+			_ = db.Close()
+			return nil, auth.Actor{}, target, nil, errfmt.New(errfmt.ExitGeneral, "migration_failed", err.Error(), "", err)
+		}
 	}
 
 	var svcOpts []ledger.Option
-	if strings.TrimSpace(g.S3Endpoint) != "" {
+	if !g.DryRun && strings.TrimSpace(g.S3Endpoint) != "" {
 		bucket := strings.TrimSpace(g.S3Bucket)
 		if bucket == "" && strings.HasPrefix(strings.TrimSpace(g.BlobsDir), "s3://") {
 			bucket = strings.Trim(strings.TrimPrefix(strings.TrimSpace(g.BlobsDir), "s3://"), "/")
@@ -194,7 +200,7 @@ func (g *Globals) openService(ctx context.Context) (*ledger.Service, auth.Actor,
 			return nil, auth.Actor{}, target, nil, errfmt.New(errfmt.ExitConfig, "s3_config_failed", s3Err.Error(), "", s3Err)
 		}
 		svcOpts = append(svcOpts, ledger.WithBlobStore(s3Store))
-	} else {
+	} else if !g.DryRun {
 		blobDir := strings.TrimSpace(g.BlobsDir)
 		if blobDir == "" && db.Dialect == store.DialectSQLite && target.DB != ":memory:" && !strings.HasPrefix(target.DB, "file:") {
 			blobDir = filepath.Join(filepath.Dir(target.DB), "blobs")
@@ -298,6 +304,36 @@ type Root struct {
 	Version      VersionCmd      `cmd:"" help:"Show binary version and build metadata."`
 	ExitCodes    ExitCodesCmd    `cmd:"" name:"exit-codes" help:"List fixed semantic exit codes."`
 	Schema       SchemaCmd       `cmd:"" help:"Dump machine-readable CLI command and flag schema."`
+}
+
+// Dispatch checks the selected command before Kong can run any side effects.
+func (r *Root) Dispatch(kctx *kong.Context) error {
+	if leaf := kctx.Selected(); r.DryRun && leaf != nil && !allowsDryRun(leaf.Path()) {
+		return errfmt.New(errfmt.ExitUsage, "dry_run_unsupported", fmt.Sprintf("books %s does not support --dry-run. Nothing was written.", leaf.Path()), "", nil)
+	}
+	if err := kctx.Run(&r.Globals); err != nil {
+		return fmt.Errorf("%w", err)
+	}
+	return nil
+}
+
+// New commands are refused until their entire path is safe for dry runs.
+func allowsDryRun(path string) bool {
+	switch path {
+	case "init", "profile add", "profile use", "profile remove",
+		"entry post", "entry reverse", "entry intercompany":
+		return true
+	case "profile list", "entity list", "entity show", "account list", "dimension list",
+		"entry preview", "entry list", "entry show", "proposal list", "attach list",
+		"source list", "rule list", "queue list", "reconcile list", "reconcile coverage",
+		"claim list", "claim show", "counterparty list", "document list", "schedule list", "period list",
+		"report trial-balance", "report pnl", "report balance-sheet", "report cash-flow",
+		"report gl", "report aging", "report 1099", "report sanity-check", "group trial-balance",
+		"token list", "verify", "audit-log", "auth status", "procedures list", "procedures show",
+		"version", "exit-codes", "schema":
+		return true
+	}
+	return false
 }
 
 // InitCmd creates a portable local OpenBooks directory, silently provisions an encryption key

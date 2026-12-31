@@ -68,7 +68,7 @@ func run(args []string) int {
 		return int(errfmt.ExitUsage)
 	}
 
-	if err := kctx.Run(&root.Globals); err != nil {
+	if err := root.Dispatch(kctx); err != nil {
 		emitError(&root.Globals, kctx.Command(), err)
 		return int(errfmt.CodeOf(err))
 	}
