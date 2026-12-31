@@ -135,3 +135,17 @@ func TestRBACPacksAndTokenStore(t *testing.T) {
 		t.Fatalf("expected auth_required after revoke, got %v", err)
 	}
 }
+
+func TestRBACPackDescriptionsMatchGrantedPermissions(t *testing.T) {
+	var descriptions = make(map[auth.PackName]string)
+	for _, pack := range auth.AllPacks() {
+		descriptions[pack.Key] = pack.Description
+	}
+
+	if got, want := descriptions[auth.PackARAutomation], "Read/post any journal entry and inspect AR reports without modifying periods or tokens."; got != want {
+		t.Fatalf("ar-automation description = %q, want %q", got, want)
+	}
+	if got, want := descriptions[auth.PackTaxPreparation], "Read books, reports, reconciliations, and tax exports; post entries marked as adjusting on any date that is not hard-closed; reveal and export TINs."; got != want {
+		t.Fatalf("tax-preparation description = %q, want %q", got, want)
+	}
+}
