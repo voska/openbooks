@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -79,8 +80,10 @@ func testDryRunEntries(t *testing.T, remote bool, flag string) {
 		t.Fatalf("seed post: %v", err)
 	}
 	reverse := []string{"entry", "reverse", posted.ID, "--reason", "duplicate"}
-	pair := []string{"entry", "intercompany", "--from-entity", "holdings", "--to-entity", "services", "--date", "2026-12-15", "--desc", "Management fee",
-		"--from-debit", "1400:3000.00", "--from-credit", "4900:3000.00", "--to-debit", "6900:3000.00", "--to-credit", "2500:3000.00"}
+	pair := []string{
+		"entry", "intercompany", "--from-entity", "holdings", "--to-entity", "services", "--date", "2026-12-15", "--desc", "Management fee",
+		"--from-debit", "1400:3000.00", "--from-credit", "4900:3000.00", "--to-debit", "6900:3000.00", "--to-credit", "2500:3000.00",
+	}
 
 	// Read all entries with lines and link IDs, and the entire fixture audit trail.
 	snapshot := func() ([]ledger.JournalEntry, []ledger.AuditEvent) {
@@ -168,6 +171,9 @@ func testDryRunEntries(t *testing.T, remote bool, flag string) {
 	if _, err := dry([]string{"entry", "reverse", "missing"}, "GET /v1/entities/studio/entries/missing"); err == nil {
 		t.Error("missing entry accepted")
 	}
+	if _, err := dry([]string{"entry", "list"}, "GET /v1/entities/studio/entries"); err != nil {
+		t.Error(err)
+	}
 	if _, err := dry(post, preview); err != nil {
 		t.Error(err)
 	}
@@ -225,4 +231,23 @@ func TestDryRunNoInitialization(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "blobs")); !os.IsNotExist(err) {
 		t.Error("created blobs")
 	}
+}
+
+func FuzzDryRunMissingSQLiteURI(f *testing.F) {
+	f.Add("example book", "section")
+	f.Add("a?b#c", "")
+	f.Fuzz(func(t *testing.T, name, fragment string) {
+		if len(name) > 48 {
+			return
+		}
+		dir := t.TempDir()
+		path := filepath.Join(dir, url.PathEscape(name)+".db")
+		uri := (&url.URL{Scheme: "file", Path: path, Fragment: fragment}).String()
+		if _, _, err := runCLI(t, "--config", filepath.Join(dir, "config.toml"), "-n", "--db", uri, "entity", "list"); err == nil {
+			t.Fatal("opened missing database")
+		}
+		if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+			t.Fatalf("dry run created files: %v, %v", files, err)
+		}
+	})
 }
