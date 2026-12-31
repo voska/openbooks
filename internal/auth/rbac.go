@@ -146,7 +146,7 @@ var packRegistry = map[PackName]PackSpec{
 	PackARAutomation: {
 		Key:         PackARAutomation,
 		Title:       "Accounts receivable automation",
-		Description: "Read journal entries and reports. Post any journal entry unless it is marked as adjusting. Cannot modify periods or tokens.",
+		Description: "Read accounts, journal entries, reports, bank-feed transactions and all attachments, which may include W-9s. Post any journal entry unless it is marked as adjusting. Match or ignore bank-feed transactions. Upload, link and unlink attachments. Cannot modify periods or tokens.",
 		Permissions: []Permission{
 			PermEntityRead, PermAccountRead, PermEntryRead, PermEntryPreview, PermEntryPropose, PermEntryPost, PermReportRead,
 			PermAttachmentRead, PermAttachmentWrite,
