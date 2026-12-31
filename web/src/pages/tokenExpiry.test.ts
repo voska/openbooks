@@ -24,6 +24,10 @@ describe('API key expiry', () => {
     expect(() => tokenExpiry('2026-12-31')).toThrow(/today/i);
   });
 
+  it.each(['0202-12-31', '9999-12-31'])('flags the unsupported expiry year in %s', (day) => {
+    expect(() => tokenExpiry(day)).toThrow('Check the year in the expiry date.');
+  });
+
   it.each([
     ['2026-03-08', '2026-03-09T03:59:59', '2026-03-08T14:59:59'],
     ['2026-11-01', '2026-11-02T04:59:59', '2026-11-01T14:59:59'],
@@ -66,7 +70,7 @@ describe('API key expiry', () => {
 
 describe('API key sign-in', () => {
   it.each([
-    ['token has expired', 'This API key has expired. Sign in with a new key.'],
+    ['token has expired', 'This bearer token has expired. Sign in with a new one.'],
     ['token has been revoked', 'Invalid or revoked bearer token.'],
     ['token has expired unexpectedly', 'Invalid or revoked bearer token.'],
     ['untrusted detail', 'Invalid or revoked bearer token.'],
