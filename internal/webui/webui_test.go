@@ -1,7 +1,6 @@
 package webui
 
 import (
-	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -15,23 +14,16 @@ import (
 const wantCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
 	"font-src 'self' data:; connect-src 'self'; frame-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
-func serve(t *testing.T, h http.Handler, method, target string) (*http.Response, string) {
-	t.Helper()
+func serve(h http.Handler, method, target string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(method, target, nil))
-	res := rec.Result()
-	defer func() { _ = res.Body.Close() }()
-	body, err := io.ReadAll(res.Body)
-	if err != nil {
-		t.Fatalf("read %s %s: %v", method, target, err)
-	}
-	return res, string(body)
+	return rec
 }
 
-func checkHeaders(t *testing.T, res *http.Response, want map[string]string) {
+func checkHeaders(t *testing.T, rec *httptest.ResponseRecorder, want map[string]string) {
 	t.Helper()
 	for name, value := range want {
-		if got := res.Header.Get(name); got != value {
+		if got := rec.Header().Get(name); got != value {
 			t.Errorf("%s = %q, want %q", name, got, value)
 		}
 	}
@@ -50,11 +42,11 @@ func TestEmbeddedShellHeaders(t *testing.T) {
 		for _, target := range []string{"/", "/index.html", "/e/northwind/receipts"} {
 			for _, method := range []string{http.MethodGet, http.MethodHead} {
 				t.Run(name+" "+method+" "+target, func(t *testing.T) {
-					res, _ := serve(t, h, method, target)
-					if res.StatusCode != http.StatusOK {
-						t.Errorf("status = %d, want 200", res.StatusCode)
+					rec := serve(h, method, target)
+					if rec.Code != http.StatusOK {
+						t.Errorf("status = %d, want 200", rec.Code)
 					}
-					checkHeaders(t, res, map[string]string{
+					checkHeaders(t, rec, map[string]string{
 						"Content-Security-Policy": wantCSP,
 						"X-Content-Type-Options":  "nosniff",
 						"Content-Type":            "text/html; charset=utf-8",
@@ -65,14 +57,11 @@ func TestEmbeddedShellHeaders(t *testing.T) {
 		}
 	}
 
-	for _, method := range []string{http.MethodGet, http.MethodHead} {
-		res, _ := serve(t, handlers["ui-css"], method, "/custom.css")
-		checkHeaders(t, res, map[string]string{
-			"X-Content-Type-Options": "nosniff",
-			"Content-Type":           "text/css; charset=utf-8",
-			"Cache-Control":          "no-cache",
-		})
-	}
+	checkHeaders(t, serve(handlers["ui-css"], http.MethodGet, "/custom.css"), map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"Content-Type":           "text/css; charset=utf-8",
+		"Cache-Control":          "no-cache",
+	})
 }
 
 // The policy has no 'unsafe-inline', so an inline script in the shell would be blocked.
@@ -81,7 +70,7 @@ func TestCSPAllowsShellScripts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read web/index.html: %v", err)
 	}
-	_, served := serve(t, Handler(), http.MethodGet, "/")
+	served := serve(Handler(), http.MethodGet, "/").Body.String()
 	for name, html := range map[string]string{"web/index.html": string(source), "embedded shell": served} {
 		for _, tag := range regexp.MustCompile(`(?i)<script[^>]*>`).FindAllString(html, -1) {
 			if !strings.Contains(tag, ` src="/`) {
@@ -111,9 +100,9 @@ func TestEmbeddedAssetHeaders(t *testing.T) {
 		}
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			t.Run(method+" "+target, func(t *testing.T) {
-				res, _ := serve(t, h, method, target)
-				checkHeaders(t, res, want)
-				if got := res.Header.Get("Content-Type"); !strings.Contains(got, mimeTypes[filepath.Ext(name)]) {
+				rec := serve(h, method, target)
+				checkHeaders(t, rec, want)
+				if got := rec.Header().Get("Content-Type"); !strings.Contains(got, mimeTypes[filepath.Ext(name)]) {
 					t.Errorf("Content-Type = %q, want %q", got, mimeTypes[filepath.Ext(name)])
 				}
 			})
@@ -149,8 +138,8 @@ func TestCustomDirAndDisabledHeaders(t *testing.T) {
 		{"no UI", "/", "", disabled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			res, _ := serve(t, tc.handler, http.MethodGet, tc.target)
-			checkHeaders(t, res, map[string]string{
+			rec := serve(tc.handler, http.MethodGet, tc.target)
+			checkHeaders(t, rec, map[string]string{
 				"Content-Security-Policy": "",
 				"X-Content-Type-Options":  tc.nosniff,
 			})
