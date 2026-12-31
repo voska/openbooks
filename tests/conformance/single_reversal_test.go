@@ -28,8 +28,8 @@ func TestDualDBSingleReversalMigration(t *testing.T) {
 		for _, scenario := range []string{"fresh", "duplicates", "upgrade"} {
 			t.Run(fx.name+"/"+scenario, func(t *testing.T) {
 				db := fx.open(t)
-				if true {
-					// Start each scenario at the 0007 schema so this test drives the new migration.
+				if scenario != "fresh" {
+					// Recreate 0007 on an empty fixture, before posting any entries.
 					execMust(t, db, "DROP INDEX IF EXISTS "+reversalIndex)
 					execMust(t, db, "DELETE FROM schema_migrations WHERE version = ?", reversalVersion)
 				}
