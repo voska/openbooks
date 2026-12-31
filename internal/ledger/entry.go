@@ -456,6 +456,22 @@ func (s *Service) ReverseEntry(ctx context.Context, actor auth.Actor, entitySlug
 		return JournalEntry{}, errfmt.New(errfmt.ExitInvariantViolation, "already_reversed", fmt.Sprintf("entry %s has already been reversed", orig.ID), "", nil)
 	}
 
+	in := ReversalInput(orig, reverseDate, reason)
+
+	var reversed JournalEntry
+	err = s.withTx(ctx, func(tx *sql.Tx) error {
+		var postErr error
+		reversed, postErr = s.postEntryTx(ctx, tx, actor, ent, in, hashJSON(in), nil)
+		return postErr
+	})
+	if err != nil {
+		return JournalEntry{}, err
+	}
+	return reversed, nil
+}
+
+// ReversalInput flips a journal entry's lines for preview or posting.
+func ReversalInput(orig JournalEntry, reverseDate, reason string) PostEntryInput {
 	dateStr := strings.TrimSpace(reverseDate)
 	if dateStr == "" {
 		dateStr = orig.EntryDate
@@ -485,31 +501,38 @@ func (s *Service) ReverseEntry(ctx context.Context, actor auth.Actor, entitySlug
 	}
 
 	revID := orig.ID
-	in := PostEntryInput{
+	return PostEntryInput{
 		EntryDate:       dateStr,
 		EntryKind:       domain.EntryKindReversal,
 		Description:     desc,
 		ReversesEntryID: &revID,
 		Lines:           revLines,
 	}
+}
 
-	var reversed JournalEntry
-	err = s.withTx(ctx, func(tx *sql.Tx) error {
-		var postErr error
-		reversed, postErr = s.postEntryTx(ctx, tx, actor, ent, in, hashJSON(in), nil)
-		return postErr
-	})
-	if err != nil {
-		return JournalEntry{}, err
+// EntryInputs prepares both sides without assigning a pair ID.
+func (in IntercompanyInput) EntryInputs() (PostEntryInput, PostEntryInput, error) {
+	if in.FromEntity == in.ToEntity {
+		return PostEntryInput{}, PostEntryInput{}, errfmt.New(errfmt.ExitUsage, "same_entity", "intercompany posting requires two distinct entities", "", nil)
 	}
-	return reversed, nil
+	from := PostEntryInput{
+		EntryDate:   in.EntryDate,
+		EntryKind:   domain.EntryKindStandard,
+		Description: in.Description,
+		Reference:   in.Reference,
+		Lines:       in.FromLines,
+	}
+	to := from
+	to.Lines = in.ToLines
+	return from, to, nil
 }
 
 // PostIntercompany atomically posts paired balanced entries across two entities
 // sharing a single intercompany_pair_id for ASC 810 consolidation eliminations.
 func (s *Service) PostIntercompany(ctx context.Context, actor auth.Actor, in IntercompanyInput) (IntercompanyResult, error) {
-	if in.FromEntity == in.ToEntity {
-		return IntercompanyResult{}, errfmt.New(errfmt.ExitUsage, "same_entity", "intercompany posting requires two distinct entities", "", nil)
+	fromIn, toIn, err := in.EntryInputs()
+	if err != nil {
+		return IntercompanyResult{}, err
 	}
 	if err := actor.Authorize(auth.PermEntryPost, in.FromEntity); err != nil {
 		return IntercompanyResult{}, err
@@ -527,22 +550,8 @@ func (s *Service) PostIntercompany(ctx context.Context, actor auth.Actor, in Int
 	}
 
 	pairID := domain.NewID().String()
-	fromIn := PostEntryInput{
-		EntryDate:          in.EntryDate,
-		EntryKind:          domain.EntryKindStandard,
-		Description:        in.Description,
-		Reference:          in.Reference,
-		IntercompanyPairID: &pairID,
-		Lines:              in.FromLines,
-	}
-	toIn := PostEntryInput{
-		EntryDate:          in.EntryDate,
-		EntryKind:          domain.EntryKindStandard,
-		Description:        in.Description,
-		Reference:          in.Reference,
-		IntercompanyPairID: &pairID,
-		Lines:              in.ToLines,
-	}
+	fromIn.IntercompanyPairID = &pairID
+	toIn.IntercompanyPairID = &pairID
 
 	var res IntercompanyResult
 	res.IntercompanyPairID = pairID

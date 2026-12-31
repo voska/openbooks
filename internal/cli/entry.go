@@ -266,6 +266,17 @@ func (c *EntryReverseCmd) Run(g *Globals) error {
 	if err != nil {
 		return err
 	}
+	if g.DryRun {
+		orig, err := b.GetEntry(ctx, entitySlug, c.ID)
+		if err != nil {
+			return err
+		}
+		prev, err := b.PreviewEntry(ctx, entitySlug, ledger.ReversalInput(orig, c.Date, c.Reason))
+		if err != nil {
+			return err
+		}
+		return emitDryRun(g, "entry reverse", entitySlug, prev, prev)
+	}
 	rev, err := b.ReverseEntry(ctx, entitySlug, c.ID, c.Date, c.Reason)
 	if err != nil {
 		return err
@@ -356,6 +367,22 @@ func (c *EntryIntercompanyCmd) Run(g *Globals) error {
 		}
 	}
 
+	if g.DryRun {
+		fromIn, toIn, err := in.EntryInputs()
+		if err != nil {
+			return err
+		}
+		fromPreview, err := b.PreviewEntry(ctx, in.FromEntity, fromIn)
+		if err != nil {
+			return err
+		}
+		toPreview, err := b.PreviewEntry(ctx, in.ToEntity, toIn)
+		if err != nil {
+			return err
+		}
+		data := map[string]ledger.EntryPreview{"from": fromPreview, "to": toPreview}
+		return emitDryRun(g, "entry intercompany", "", data, fromPreview, toPreview)
+	}
 	res, err := b.PostIntercompany(ctx, in)
 	if err != nil {
 		return err
@@ -507,6 +534,25 @@ func emitEntry(g *Globals, cmd, entitySlug string, e ledger.JournalEntry) error 
 }
 
 func emitPreview(g *Globals, cmd, entitySlug string, p ledger.EntryPreview) error {
+	return emitResult(g, cmd, entitySlug, p, previewHeaders, previewRows(p))
+}
+
+var previewHeaders = []string{"LINE", "CODE", "ACCOUNT", "DEBIT", "CREDIT", "NATIVE"}
+
+func emitDryRun(g *Globals, cmd, entity string, data any, previews ...ledger.EntryPreview) error {
+	var rows [][]string
+	for _, p := range previews {
+		rows = append(rows, []string{"Preview", p.EntryDate, p.EntitySlug, "", "", ""})
+		rows = append(rows, previewRows(p)...)
+		rows = append(rows, []string{"Total", "", fmt.Sprintf("Balanced %t, locked %t", p.Balanced, p.PeriodLocked), fmtMoney(p.TotalDebit), fmtMoney(p.TotalCredit), ""})
+		for _, msg := range p.ValidationErrors {
+			rows = append(rows, []string{"Validation", "", msg, "", "", ""})
+		}
+	}
+	return emitResult(g, cmd, entity, data, previewHeaders, rows)
+}
+
+func previewRows(p ledger.EntryPreview) [][]string {
 	rows := make([][]string, 0, len(p.Lines))
 	for _, ln := range p.Lines {
 		dr, cr := "", ""
@@ -519,7 +565,7 @@ func emitPreview(g *Globals, cmd, entitySlug string, p ledger.EntryPreview) erro
 			strconv.Itoa(ln.LineNo), ln.AccountCode, ln.AccountName, dr, cr, fmtMoney(ln.Native),
 		})
 	}
-	return emitResult(g, cmd, entitySlug, p, []string{"LINE", "CODE", "ACCOUNT", "DEBIT", "CREDIT", "NATIVE"}, rows)
+	return rows
 }
 
 func fmtMoney(m domain.MoneyDisplay) string {
