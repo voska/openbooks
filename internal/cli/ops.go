@@ -362,6 +362,9 @@ func (c *ServeCmd) Run(g *Globals) error {
 	if c.NoUI && c.UIDir != "" {
 		return errfmt.New(errfmt.ExitUsage, "invalid_flags", "--no-ui and --ui-dir cannot be combined", "Pass either --no-ui for headless mode or --ui-dir <dir> to serve a custom UI.", nil)
 	}
+	if c.AllowLocalOwner && len(c.CORSOrigins) > 0 {
+		return errfmt.New(errfmt.ExitUsage, "invalid_flags", "--allow-local-owner and --cors-origin cannot be combined", "Remove --allow-local-owner and sign in with a token to use a web UI hosted elsewhere, or unset --cors-origin and BOOKS_CORS_ORIGINS.", nil)
+	}
 	if c.UIDir != "" {
 		info, statErr := os.Stat(c.UIDir)
 		if statErr != nil || !info.IsDir() {

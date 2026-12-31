@@ -5,7 +5,10 @@ package api
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
+	"net/netip"
+	"strconv"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -25,7 +28,8 @@ type actorCtxKey struct{}
 type Options struct {
 	Version string
 	// AllowLocalOwner permits unauthenticated requests to act as local owner.
-	// Only enable for single-user localhost development sessions.
+	// All requests must then come from this machine and, in a browser, from the
+	// UI this server hosts; CORSOrigins is ignored.
 	AllowLocalOwner bool
 	// UIDir serves a custom static SPA directory instead of the embedded Web UI.
 	UIDir string
@@ -101,10 +105,62 @@ func New(svc *ledger.Service, opts Options) *Server {
 
 // Handler returns the root http.Handler serving /healthz, /v1/*, /v1/openapi.json, /v1/docs, /mcp, and /.
 func (s *Server) Handler() http.Handler {
+	if s.opts.AllowLocalOwner {
+		return localOwnerMiddleware(s.mux)
+	}
 	if len(s.opts.CORSOrigins) == 0 {
 		return s.mux
 	}
 	return corsMiddleware(s.opts.CORSOrigins, s.mux)
+}
+
+// localOwnerMiddleware confines unauthenticated owner access to processes on this
+// machine and the UI this server hosts. It covers reads as well as writes, and
+// checks Host so a DNS name rebound to loopback cannot pass as same-origin.
+func localOwnerMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isLoopbackAddr(r.Host) || !isLoopbackAddr(r.RemoteAddr) || !isSameOrigin(r) {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"type":"urn:openbooks:error:local_only","title":"Forbidden","status":403,"detail":"Local owner mode only accepts requests from this computer and from this server's own web UI. In a browser, type the 127.0.0.1 or localhost address in directly."}`))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isLoopbackAddr reports whether a host with an optional port names this machine.
+func isLoopbackAddr(addr string) bool {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		if host, port, err = net.SplitHostPort(addr + ":80"); err != nil {
+			return false
+		}
+	}
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		return false
+	}
+	ip, err := netip.ParseAddr(host)
+	return strings.EqualFold(host, "localhost") || (err == nil && ip.IsLoopback())
+}
+
+// isSameOrigin accepts requests without browser origin headers, such as the CLI's.
+// Unlike http.CrossOriginProtection it also applies to safe methods, and it does not
+// let Sec-Fetch-Site: none, which browser extensions can send, excuse a foreign Origin.
+func isSameOrigin(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin":
+		return true
+	case "", "none":
+		origin := r.Header.Get("Origin")
+		scheme := "http://"
+		if r.TLS != nil {
+			scheme = "https://"
+		}
+		return origin == "" || strings.EqualFold(origin, scheme+r.Host)
+	default:
+		return false
+	}
 }
 
 func corsMiddleware(rawOrigins []string, next http.Handler) http.Handler {
