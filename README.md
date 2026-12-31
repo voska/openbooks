@@ -56,7 +56,18 @@ claude mcp add --transport http openbooks http://127.0.0.1:8080/mcp \
 
 *\*A `soft_close` lock still accepts adjusting journal entries (`--adjusting`).*
 
-All money values are stored as integer minor units (`int64`), never floating-point numbers. Run `books verify` at any time to check the SHA-256 audit hash chain, posted entry balances, and intercompany pairs.
+All money values are stored as integer minor units (`int64`), never floating-point numbers.
+
+`books verify` checks the SHA-256 audit hash chain, posted entry balances, and intercompany pairs. Older CLIs can exit 0 even when a v0.2.0 server reports `"healthy": false`. Upgrade the CLI to match the server.
+
+In automation, require both exit 0 and `"healthy": true`. Set `BOOKS_SERVER` to the server URL and `BOOKS_TOKEN` to a token for that server, then check the report with `jq`. The example ignores saved profiles and `BOOKS_DB`, because a database set in either one overrides `--server`.
+
+Run this example in a script. If you paste it into an interactive shell, `exit` closes the shell on failure.
+
+```sh
+report=$(BOOKS_CONFIG=/dev/null BOOKS_DB= BOOKS_PROFILE= books verify --server "${BOOKS_SERVER:?}" --json --results-only) &&
+  printf '%s\n' "$report" | jq -e '.healthy == true' || exit
+```
 
 ## Interface
 

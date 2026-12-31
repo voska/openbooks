@@ -21,7 +21,7 @@ Load canonical embedded steps via `books procedures show close`.
    - Run `books group trial-balance --parent <parent> --as-of YYYY-MM-DD --eliminate --json`.
    - Verify intra-group intercompany balances (`1400`, `2500`, `4900`, `6900`) and Investment-vs-Equity (`1600`, `3000`) consolidate to `$0.00`, while external related-party transactions remain intact.
 6. **Integrity & Readiness Gates:**
-   - `books verify --json` (`healthy: true`)
+   - Run `books verify --json --results-only`. Proceed only if it exits 0 and the report contains `"healthy": true`. Older CLIs can exit 0 on an unhealthy report from a v0.2.0 server. Upgrade the CLI to match the server.
    - `books report sanity-check --year YYYY --json` (`ready: true`)
    - `books report balance-sheet --as-of YYYY-MM-DD --json` (`balanced: true`)
    - `books report cash-flow --from YYYY-01-01 --to YYYY-MM-DD --json` (`tied_out: true`)
