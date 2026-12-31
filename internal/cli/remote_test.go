@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/voska/openbooks/internal/auth"
 	"github.com/voska/openbooks/internal/blobs"
 	"github.com/voska/openbooks/internal/domain"
+	"github.com/voska/openbooks/internal/errfmt"
 	"github.com/voska/openbooks/internal/ledger"
 	"github.com/voska/openbooks/internal/store"
 )
@@ -232,6 +234,73 @@ func TestRemoteServerCLIParityAndXLSXPDFCPAPacket(t *testing.T) {
 	if !foundXLSX || !foundPDF {
 		t.Fatalf("expected both XLSX (%t) and PDF (%t) inside remote CPA packet", foundXLSX, foundPDF)
 	}
+}
+
+func TestRemoteVerify(t *testing.T) {
+	verify := func(t *testing.T, handler http.HandlerFunc, want errfmt.ExitCode) string {
+		t.Helper()
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /v1/verify", handler)
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+
+		out, _, err := runCLI(t, "verify", "--config", filepath.Join(t.TempDir(), "empty.toml"),
+			"--server", srv.URL, "--token", "fictional", "--json", "--results-only")
+		if got := errfmt.CodeOf(err); got != want {
+			t.Fatalf("exit %d, want %d (err=%v)", got, want, err)
+		}
+		return out
+	}
+
+	for _, tc := range []struct {
+		name    string
+		healthy bool
+		check   ledger.VerifyCheck
+		exit    errfmt.ExitCode
+	}{
+		{
+			name:    "healthy",
+			healthy: true,
+			check:   ledger.VerifyCheck{Name: "audit_hash_chain", Status: "pass", Detail: "Verified 1 chained audit event"},
+			exit:    errfmt.ExitOK,
+		},
+		{
+			name:    "unhealthy",
+			healthy: false,
+			check:   ledger.VerifyCheck{Name: "audit_hash_chain", Status: "fail", Detail: "tampered row_hash at seq 1"},
+			exit:    errfmt.ExitInvariantViolation,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := verify(t, func(w http.ResponseWriter, _ *http.Request) {
+				_ = json.NewEncoder(w).Encode(ledger.VerifyReport{
+					Healthy: tc.healthy, Checks: []ledger.VerifyCheck{tc.check},
+				})
+			}, tc.exit)
+
+			var report struct {
+				Healthy *bool                `json:"healthy"`
+				Checks  []ledger.VerifyCheck `json:"checks"`
+			}
+			if err := json.Unmarshal([]byte(out), &report); err != nil {
+				t.Fatalf("decode verify report: %v", err)
+			}
+			if report.Healthy == nil || *report.Healthy != tc.healthy || len(report.Checks) != 1 || report.Checks[0] != tc.check {
+				t.Fatalf("unexpected verify report: %s", out)
+			}
+		})
+	}
+
+	t.Run("forbidden", func(t *testing.T) {
+		verify(t, func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+		}, errfmt.ExitForbidden)
+	})
+	t.Run("transport", func(t *testing.T) {
+		verify(t, func(http.ResponseWriter, *http.Request) {
+			panic(http.ErrAbortHandler)
+		}, errfmt.ExitRetryable)
+	})
 }
 
 func TestInitRespectsExplicitDBFlag(t *testing.T) {
