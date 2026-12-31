@@ -11,6 +11,7 @@ import (
 
 	"github.com/voska/openbooks/internal/auth"
 	"github.com/voska/openbooks/internal/domain"
+	"github.com/voska/openbooks/internal/errfmt"
 	"github.com/voska/openbooks/internal/ledger"
 	"github.com/voska/openbooks/internal/store"
 )
@@ -51,7 +52,7 @@ func checkSingleReversal(t *testing.T, db *store.DB, duplicates bool) {
 		t.Fatal(err)
 	}
 	var original ledger.JournalEntry
-	for range 2 {
+	for i := range 2 {
 		original, err = svc.PostEntry(ctx, owner, entity.Slug, ledger.PostEntryInput{
 			EntryDate: "2026-12-01", Description: "Example sale",
 			Lines: []ledger.JournalLineInput{
@@ -61,6 +62,9 @@ func checkSingleReversal(t *testing.T, db *store.DB, duplicates bool) {
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if i == 1 && !duplicates {
+			break
 		}
 		if _, err := svc.ReverseEntry(ctx, owner, entity.Slug, original.ID, "", "Correction"); err != nil {
 			t.Fatal(err)
@@ -73,10 +77,19 @@ func checkSingleReversal(t *testing.T, db *store.DB, duplicates bool) {
 			VALUES (?, ?, ?, '2026-12-02', 'Another reversal', ?, ?)`,
 			domain.NewID().String(), entity.ID, number, original.ID, original.CreatedAt)
 	}
-	if duplicates {
-		if err := insert(5); err != nil {
-			t.Fatal(err)
-		}
+	var otherID, legacyID string
+	if !duplicates {
+		// Seed a posted legacy link without relying on public posting accepting it.
+		otherID = domain.NewID().String()
+		cash, revenue := domain.NewID().String(), domain.NewID().String()
+		execMust(t, db, "INSERT INTO entities (id, slug, legal_name, created_at) VALUES (?, 'other', 'Other LLC', ?)", otherID, original.CreatedAt)
+		execMust(t, db, `INSERT INTO accounts (id, entity_id, code, name, account_type, created_at)
+			VALUES (?, ?, '1000', 'Cash', 'asset', ?), (?, ?, '4000', 'Sales', 'revenue', ?)`,
+			cash, otherID, original.CreatedAt, revenue, otherID, original.CreatedAt)
+		legacyID = stageBalancedEntry(t, db, otherID, 1, original.EntryDate, 0, cash, revenue, original.CreatedAt)
+		execMust(t, db, `UPDATE journal_entries SET reverses_entry_id = ?, status = 'posted', posted_at = created_at WHERE id = ?`, original.ID, legacyID)
+	} else if err := insert(5); err != nil {
+		t.Fatal(err)
 	}
 	tables := []string{"journal_entries", "journal_lines", "audit_events"}
 	for _, table := range tables {
@@ -94,17 +107,6 @@ func checkSingleReversal(t *testing.T, db *store.DB, duplicates bool) {
 		}
 		if err := db.Migrate(ctx); err != nil {
 			t.Fatalf("repeat migration: %v", err)
-		}
-		// A new ID and unused number leave only the original link in conflict.
-		if err := quick.Check(func(n uint32) bool {
-			err := insert(int64(n) + 5)
-			if !isReversalConflict(db, err) {
-				t.Logf("expected reversal uniqueness violation, got %v", err)
-				return false
-			}
-			return true
-		}, nil); err != nil {
-			t.Fatal(err)
 		}
 	}
 
@@ -130,7 +132,33 @@ func checkSingleReversal(t *testing.T, db *store.DB, duplicates bool) {
 		count("SELECT count(DISTINCT reverses_entry_id) FROM journal_entries") != 2 {
 		t.Fatal("expected two originals with separate reversals")
 	}
-	links := count("SELECT count(*) FROM journal_entries WHERE reverses_entry_id = ?", original.ID)
+	const linkCount = "SELECT count(*) FROM journal_entries WHERE entity_id = ? AND reverses_entry_id = ?"
+	if !duplicates {
+		if _, err := svc.ReverseEntry(ctx, owner, entity.Slug, original.ID, "", "Correction"); err != nil {
+			t.Fatalf("reverse in A with a posted link in B: %v", err)
+		}
+		_, err := svc.ReverseEntry(ctx, owner, entity.Slug, original.ID, "", "Repeat")
+		if coded, ok := errors.AsType[*errfmt.CodedError](err); !ok || coded.Code != "already_reversed" {
+			t.Fatalf("expected already_reversed in A, got %v", err)
+		}
+		// A new ID and unused number leave only the original link in conflict.
+		if err := quick.Check(func(n uint32) bool {
+			err := insert(int64(n) + 5)
+			if !isReversalConflict(db, err) {
+				t.Logf("expected reversal uniqueness violation, got %v", err)
+				return false
+			}
+			return true
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if count(linkCount, otherID, original.ID) != 1 ||
+			count(linkCount+" AND id = ? AND status = 'posted'", otherID, original.ID, legacyID) != 1 {
+			t.Fatal("missing original posted link in B")
+		}
+		t.Log("A reversed once, repeat already_reversed, B retained its posted link")
+	}
+	links := count(linkCount, entity.ID, original.ID)
 	versions := count("SELECT count(*) FROM schema_migrations WHERE version = ?", reversalVersion)
 	indexQuery := "SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = ?"
 	if db.Dialect == store.DialectPostgres {
@@ -139,7 +167,7 @@ func checkSingleReversal(t *testing.T, db *store.DB, duplicates bool) {
 	}
 	var definition string
 	err = db.SQL.QueryRowContext(ctx, db.Rebind(indexQuery), reversalIndex).Scan(&definition)
-	t.Logf("links to original=%d migration records=%d index=%q", links, versions, definition)
+	t.Logf("A links to original=%d migration records=%d index=%q", links, versions, definition)
 	if duplicates {
 		if links != 2 || versions != 0 || !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("expected rollback without an index: %v", err)
@@ -149,9 +177,9 @@ func checkSingleReversal(t *testing.T, db *store.DB, duplicates bool) {
 	if err != nil || links != 1 || versions != 1 {
 		t.Fatalf("expected one reversal, migration and index: %v", err)
 	}
-	want := "CREATE UNIQUE INDEX " + reversalIndex + " ON journal_entries(reverses_entry_id) WHERE reverses_entry_id IS NOT NULL"
+	want := "CREATE UNIQUE INDEX " + reversalIndex + " ON journal_entries(entity_id, reverses_entry_id) WHERE reverses_entry_id IS NOT NULL"
 	if db.Dialect == store.DialectPostgres {
-		want = "CREATE UNIQUE INDEX " + reversalIndex + " ON public.journal_entries USING btree (reverses_entry_id) WHERE (reverses_entry_id IS NOT NULL)"
+		want = "CREATE UNIQUE INDEX " + reversalIndex + " ON public.journal_entries USING btree (entity_id, reverses_entry_id) WHERE (reverses_entry_id IS NOT NULL)"
 	}
 	if strings.Join(strings.Fields(definition), " ") != want {
 		t.Fatalf("unexpected index definition: %s", definition)
@@ -163,5 +191,5 @@ func isReversalConflict(db *store.DB, err error) bool {
 		pg, ok := errors.AsType[*pgconn.PgError](err)
 		return ok && pg.Code == "23505" && pg.ConstraintName == reversalIndex
 	}
-	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: journal_entries.reverses_entry_id")
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: journal_entries.entity_id, journal_entries.reverses_entry_id")
 }
