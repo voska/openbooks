@@ -202,8 +202,8 @@ export const api = {
   },
 
   revokeToken(id: string): Promise<{ revoked: boolean; id: string }> {
-    return request<{ revoked: boolean; id: string }>(`/v1/tokens/${enc(id)}`, {
-      method: 'DELETE',
+    return request<{ revoked: boolean; id: string }>(`/v1/tokens/${enc(id)}/revoke`, {
+      method: 'POST',
     });
   },
 
