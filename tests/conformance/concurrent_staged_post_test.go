@@ -1,0 +1,165 @@
+package conformance_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"testing"
+	"time"
+
+	"github.com/voska/openbooks/internal/auth"
+	"github.com/voska/openbooks/internal/domain"
+	"github.com/voska/openbooks/internal/errfmt"
+	"github.com/voska/openbooks/internal/ledger"
+	"github.com/voska/openbooks/internal/store"
+)
+
+func TestConcurrentPostStagedTransaction(t *testing.T) {
+	for _, fx := range []dbFixture{{"sqlite", openSQLiteFixture}, {"postgres", openPostgresFixture}} {
+		t.Run(fx.name, func(t *testing.T) {
+			db := fx.open(t)
+			peer, err := store.Open(t.Context(), db.DSN)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer peer.Close()
+			db.SQL.SetMaxOpenConns(1)
+			peer.SQL.SetMaxOpenConns(1)
+			checkStagedPosts(t, db, peer)
+		})
+	}
+}
+
+func checkStagedPosts(t *testing.T, db, peer *store.DB) {
+	ctx := t.Context()
+	const slug = "example-studio"
+	owner := auth.LocalOwnerActor("jordan")
+	svc := ledger.New(db)
+	_, err := svc.CreateEntity(ctx, owner, ledger.CreateEntityInput{
+		Slug: slug, LegalName: "Example Studio, LLC", EntityType: domain.EntityTypeSMLLC,
+		TaxForm: domain.TaxFormScheduleC, DefaultBasis: domain.BasisCash, SeedDefaultChart: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := svc.CreateSource(ctx, owner, slug, ledger.CreateSourceInput{
+		Name: "checking", Adapter: "mercury", LedgerAccountCode: "1000",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checkState := func(id, status, entryID string, entries, keys int) {
+		t.Helper()
+		var got [6]int
+		err := db.SQL.QueryRowContext(ctx, db.Rebind(`
+			SELECT (SELECT COUNT(*) FROM journal_entries),
+			       (SELECT COUNT(*) FROM journal_entries WHERE status = 'posted'),
+			       (SELECT COUNT(*) FROM journal_lines),
+			       (SELECT COUNT(*) FROM idempotency_keys),
+			       (SELECT COUNT(*) FROM audit_events WHERE action = 'entry.post'),
+			       (SELECT COUNT(*) FROM staged_transactions st
+			        LEFT JOIN journal_entries je ON je.id = st.matched_entry_id
+			        WHERE st.id = ? AND st.status = ? AND COALESCE(st.matched_entry_id, '') = ?
+			          AND (st.matched_entry_id IS NULL OR je.status = 'posted'))`),
+			id, status, entryID).Scan(&got[0], &got[1], &got[2], &got[3], &got[4], &got[5])
+		want := [6]int{entries, entries, entries * 2, keys, entries, 1}
+		if err != nil || got != want {
+			t.Fatalf("headers/posted/lines/keys/audits/links = %v, want %v, err=%v", got, want, err)
+		}
+	}
+
+	const rounds = 6
+	rng := rand.New(rand.NewPCG(1, 2))
+	var id, winner string
+	for round := 1; round <= rounds; round++ {
+		_, err := svc.IngestBatch(ctx, owner, slug, src.ID, []ledger.IngestRecord{{
+			ExternalID: fmt.Sprintf("settled-%d", round), TransactionDate: "2026-01-11",
+			AmountMinor: -1 - rng.Int64N(100000), Currency: "USD",
+		}}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := svc.ListStagedTransactions(ctx, owner, slug, "unmatched", 2)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("unmatched count=%d, err=%v", len(rows), err)
+		}
+		id = rows[0].ID
+		if _, err := svc.PostStagedTransaction(ctx, owner, slug, id, "missing", "", "", ""); errfmt.CodeOf(err) != errfmt.ExitNotFound {
+			t.Fatalf("expected missing account, got %v", err)
+		}
+		checkState(id, "unmatched", "", round-1, round-1)
+
+		winner = raceStagedPosts(t, db, peer, owner, slug, id)
+		checkState(id, "posted", winner, round, round)
+	}
+	t.Logf("%d rounds with both callers waiting: each added one posted entry and returned one already_posted", rounds)
+
+	if _, err := svc.ReverseEntry(ctx, owner, slug, winner, "", "recategorize"); err != nil {
+		t.Fatal(err)
+	}
+	checkState(id, "unmatched", "", rounds+1, rounds)
+	item := ledger.BulkPostStagedItem{StagedID: id, TargetAccountCode: "6200"}
+	batch, err := svc.BulkPostStagedTransactions(ctx, owner, slug, ledger.BulkPostStagedInput{
+		Items: []ledger.BulkPostStagedItem{item, item},
+	})
+	if err != nil || batch.PostedCount != 1 || batch.FailedCount != 1 || len(batch.Results) != 2 {
+		t.Fatalf("bulk posted=%d failed=%d results=%d err=%v", batch.PostedCount, batch.FailedCount, len(batch.Results), err)
+	}
+	first, second := batch.Results[0], batch.Results[1]
+	if !first.Posted || first.StagedID != id || first.Entry == nil || first.Entry.IdempotencyKey == nil ||
+		*first.Entry.IdempotencyKey != "staged:"+id+":r2" || second.Posted || second.StagedID != id ||
+		second.Entry != nil || second.Code != "already_posted" {
+		t.Fatal("expected a repost with :r2 followed by already_posted")
+	}
+	checkState(id, "posted", first.Entry.ID, rounds+2, rounds+1)
+	t.Log("reversal reopened the row, bulk repost used :r2 and rejected the duplicate")
+}
+
+func raceStagedPosts(t *testing.T, db, peer *store.DB, owner auth.Actor, slug, id string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	type result struct {
+		entry ledger.JournalEntry
+		err   error
+	}
+	results := make(chan result, 2)
+	// Hold each pool's only connection until both service calls are blocked inside database/sql.
+	var held []*sql.Conn
+	for _, client := range []*store.DB{db, peer} {
+		conn, err := client.SQL.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, conn)
+		waits := client.SQL.Stats().WaitCount
+		go func() {
+			entry, err := ledger.New(client).PostStagedTransaction(ctx, owner, slug, id, "6100", "", "", "")
+			results <- result{entry, err}
+		}()
+		for client.SQL.Stats().WaitCount == waits {
+			if ctx.Err() != nil {
+				t.Fatal("post did not reach the connection barrier")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	for _, conn := range held {
+		if err := conn.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, b := <-results, <-results
+	if a.err != nil {
+		a, b = b, a
+	}
+	var coded *errfmt.CodedError
+	if a.err != nil || a.entry.ID == "" || a.entry.IdempotencyKey == nil || *a.entry.IdempotencyKey != "staged:"+id ||
+		errfmt.CodeOf(b.err) != errfmt.ExitInvariantViolation || !errors.As(b.err, &coded) || coded.Code != "already_posted" {
+		t.Fatalf("expected one post and one already_posted, got %v and %v", a.err, b.err)
+	}
+	return a.entry.ID
+}
