@@ -33,13 +33,15 @@ interface DrawerFormProps {
   /** Rejections are shown inside this form, so the drawer stays open with its values. */
   onSubmit: () => Promise<void>;
   errorFallback: string;
+  /** Shown when the server answers `already_exists`; its own text is a raw database error. */
+  duplicateError?: string;
   /** Current field values; changing any of them clears the error. */
   values: string[];
   children: ReactNode;
 }
 
 /** Drawer unmounts its children on close, which also drops the error. */
-function DrawerForm({ id, onSubmit, errorFallback, values, children }: DrawerFormProps) {
+function DrawerForm({ id, onSubmit, errorFallback, duplicateError, values, children }: DrawerFormProps) {
   const [error, setError] = useState<string | null>(null);
   const valuesKey = JSON.stringify(values);
 
@@ -51,9 +53,8 @@ function DrawerForm({ id, onSubmit, errorFallback, values, children }: DrawerFor
     try {
       await onSubmit();
     } catch (err) {
-      setError(
-        err instanceof ApiError ? [err.detail, err.hint].filter(Boolean).join('. ') : errorFallback,
-      );
+      if (!(err instanceof ApiError)) setError(errorFallback);
+      else setError((err.code === 'already_exists' && duplicateError) || err.detail);
     }
   };
 
@@ -733,7 +734,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <DrawerForm id="obk-src-form" onSubmit={handleCreateSource} errorFallback="Could not add source" values={[srcName, srcAdapter, srcAccount]}>
+        <DrawerForm id="obk-src-form" onSubmit={handleCreateSource} errorFallback="Could not add source" duplicateError="That name is already in use. Choose a different one." values={[srcName, srcAdapter, srcAccount]}>
           <div className="field">
             <label className="field-label">Name</label>
             <input className="input" required placeholder="mercury-checking" value={srcName} onChange={(e) => setSrcName(e.target.value)} />
@@ -805,7 +806,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <DrawerForm id="obk-ent-form" onSubmit={handleCreateEntity} errorFallback="Could not create company" values={[entSlug, entName, entType, entTaxForm, entBasis]}>
+        <DrawerForm id="obk-ent-form" onSubmit={handleCreateEntity} errorFallback="Could not create company" duplicateError="That slug is already in use. Choose a different one." values={[entSlug, entName, entType, entTaxForm, entBasis]}>
           <div className="field">
             <label className="field-label">Legal name</label>
             <input className="input" required placeholder="Northwind Advisory, LLC" value={entName} onChange={(e) => setEntName(e.target.value)} />
@@ -855,7 +856,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <DrawerForm id="obk-tok-form" onSubmit={handleIssueToken} errorFallback="Could not issue token" values={[tokLabel, tokRole, tokPack]}>
+        <DrawerForm id="obk-tok-form" onSubmit={handleIssueToken} errorFallback="Could not issue key" values={[tokLabel, tokRole, tokPack]}>
           <div className="field">
             <label className="field-label">Label</label>
             <input className="input" required placeholder="claude-bookkeeper" value={tokLabel} onChange={(e) => setTokLabel(e.target.value)} />
@@ -893,7 +894,7 @@ export function SettingsPage() {
           </>
         }
       >
-        <DrawerForm id="obk-dim-form" onSubmit={handleCreateDimension} errorFallback="Could not create dimension" values={[dimSlug, dimName]}>
+        <DrawerForm id="obk-dim-form" onSubmit={handleCreateDimension} errorFallback="Could not create dimension" duplicateError="That slug is already in use. Choose a different one." values={[dimSlug, dimName]}>
           <div className="field">
             <label className="field-label">Name</label>
             <input
