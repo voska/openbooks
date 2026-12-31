@@ -126,7 +126,7 @@ var packRegistry = map[PackName]PackSpec{
 	PackTaxPreparation: {
 		Key:         PackTaxPreparation,
 		Title:       "Tax preparation (CPA)",
-		Description: "Read books, reports, reconciliations, and tax exports; post entries marked as adjusting on any date that is not hard-closed; reveal and export TINs.",
+		Description: "Read books, reports, reconciliations, and tax exports. Post only entries marked as adjusting on any date outside hard-closed periods. Reveal and export TINs.",
 		Permissions: []Permission{
 			PermEntityRead, PermAccountRead, PermEntryRead, PermEntryPreview,
 			PermEntryPostAdjusting, PermProposalRead, PermReportRead,
@@ -146,7 +146,7 @@ var packRegistry = map[PackName]PackSpec{
 	PackARAutomation: {
 		Key:         PackARAutomation,
 		Title:       "Accounts receivable automation",
-		Description: "Read/post any journal entry and inspect AR reports without modifying periods or tokens.",
+		Description: "Read journal entries and reports. Post any journal entry unless it is marked as adjusting. Cannot modify periods or tokens.",
 		Permissions: []Permission{
 			PermEntityRead, PermAccountRead, PermEntryRead, PermEntryPreview, PermEntryPropose, PermEntryPost, PermReportRead,
 			PermAttachmentRead, PermAttachmentWrite,
