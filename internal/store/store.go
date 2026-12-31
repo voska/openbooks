@@ -89,7 +89,9 @@ func open(ctx context.Context, dsn string, readOnly bool) (*DB, error) {
 		}
 		if strings.HasPrefix(trimmed, "file:") {
 			// A caller's mode or connection pragmas can initialize or modify the file.
-			trimmed, _, _ = strings.Cut(trimmed, "?")
+			if end := strings.IndexAny(trimmed, "?#"); end >= 0 {
+				trimmed = trimmed[:end]
+			}
 		} else {
 			path, err := filepath.Abs(trimmed)
 			if err != nil {
