@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,7 +16,13 @@ import (
 	"github.com/voska/openbooks/internal/ledger"
 )
 
+// runAsCLIEnv makes the test binary run the CLI on its arguments instead of the tests.
+const runAsCLIEnv = "OPENBOOKS_TEST_RUN_CLI"
+
 func TestMain(m *testing.M) {
+	if os.Getenv(runAsCLIEnv) != "" {
+		os.Exit(runAsCLI())
+	}
 	tmpHome, err := os.MkdirTemp("", "openbooks-cli-test-xdg-*")
 	if err == nil {
 		_ = os.Setenv("XDG_CONFIG_HOME", tmpHome)
@@ -23,6 +30,23 @@ func TestMain(m *testing.M) {
 		defer func() { _ = os.RemoveAll(tmpHome) }()
 	}
 	os.Exit(m.Run())
+}
+
+func runAsCLI() int {
+	var root cli.Root
+	root.Out, root.Err, root.In = os.Stdout, os.Stderr, os.Stdin
+	parser, err := kong.New(&root, kong.Name("books"))
+	if err == nil {
+		var kctx *kong.Context
+		if kctx, err = parser.Parse(os.Args[1:]); err == nil {
+			err = root.Dispatch(kctx)
+		}
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		return int(errfmt.CodeOf(err))
+	}
+	return int(errfmt.ExitOK)
 }
 
 func runCLI(t *testing.T, args ...string) (string, string, error) {

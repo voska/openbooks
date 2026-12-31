@@ -32,9 +32,8 @@ type MCPCmd struct {
 
 // MCPServeCmd launches the MCP server.
 type MCPServeCmd struct {
-	Stdio           bool   `help:"Serve MCP over stdin/stdout (thin local desktop transport)."`
-	Bind            string `default:"127.0.0.1:8081" help:"HTTP bind address when --stdio is false."`
-	AllowLocalOwner bool   `name:"allow-local-owner" help:"Allow unauthenticated localhost /mcp access as local owner."`
+	Stdio bool   `help:"Serve MCP over stdin/stdout (thin local desktop transport)."`
+	Bind  string `default:"127.0.0.1:8081" help:"HTTP bind address when --stdio is false."`
 }
 
 // Run executes `books mcp serve`.
@@ -58,14 +57,7 @@ func (c *MCPServeCmd) Run(g *Globals) error {
 
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", booksmcp.NewHTTPHandler(svc, g.Build.Version, func(r *http.Request) (auth.Actor, bool) {
-		raw := strings.TrimSpace(r.Header.Get("Authorization"))
-		if raw == "" {
-			if c.AllowLocalOwner {
-				return actor, true
-			}
-			return auth.Actor{}, false
-		}
-		scheme, tok, ok := strings.Cut(raw, " ")
+		scheme, tok, ok := strings.Cut(strings.TrimSpace(r.Header.Get("Authorization")), " ")
 		if !ok || !strings.EqualFold(scheme, "bearer") || strings.TrimSpace(tok) == "" {
 			return auth.Actor{}, false
 		}
