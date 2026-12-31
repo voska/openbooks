@@ -61,7 +61,7 @@ function CloseLegacyRedirect() {
 }
 
 function RedirectToLastEntity({ targetView }: { targetView: string }) {
-  const { entities } = useApp();
+  const { entities, localOwnerMode, signOut } = useApp();
   const location = useLocation();
   const last = getLastEntitySlug();
   const chosen =
@@ -79,6 +79,11 @@ function RedirectToLastEntity({ targetView }: { targetView: string }) {
             Create your first company with <code className="mono">books entity create</code> or{' '}
             <code className="mono">books setup</code>.
           </p>
+          {!localOwnerMode && (
+            <button type="button" className="btn btn-ghost" onClick={signOut}>
+              <span className="text-danger">Sign out</span>
+            </button>
+          )}
         </div>
       </main>
     );

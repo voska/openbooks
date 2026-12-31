@@ -830,6 +830,23 @@ export function Shell() {
               ))}
             </div>
           </div>
+
+          {!localOwnerMode && (
+            <div>
+              <div className="popover-divider" />
+              <button
+                type="button"
+                className="rail-item"
+                style={{ width: '100%', background: 'transparent' }}
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  signOut();
+                }}
+              >
+                <span className="text-danger">Sign out</span>
+              </button>
+            </div>
+          )}
         </div>
       </BottomSheet>
 
