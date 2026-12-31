@@ -65,6 +65,22 @@ func TestFieldCipherEncryptDecryptAndTamper(t *testing.T) {
 	}
 }
 
+func TestTokenManagementRequiresUnscopedActor(t *testing.T) {
+	scopedOwner := auth.Actor{
+		ID:          "token:scoped-owner",
+		Role:        domain.RoleOwner,
+		Pack:        auth.PackAll,
+		EntityScope: []string{"example-studio"},
+	}
+	if err := scopedOwner.Authorize(auth.PermTokenManage, ""); errfmt.CodeOf(err) != errfmt.ExitForbidden {
+		t.Fatalf("expected scoped owner token management to be forbidden, got %v", err)
+	}
+
+	if err := auth.LocalOwnerActor("bootstrap").Authorize(auth.PermTokenManage, ""); err != nil {
+		t.Fatalf("expected unscoped owner token management to remain allowed: %v", err)
+	}
+}
+
 func TestRBACPacksAndTokenStore(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "auth.db"))
