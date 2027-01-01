@@ -49,12 +49,27 @@ func TestReversalOwnership(t *testing.T) {
 	var proposal ledger.Proposal
 	send(base+"/proposals", poster.Secret, clean, http.StatusCreated, "", &proposal)
 
-	const refused = "urn:openbooks:error:reversal_link_not_allowed"
+	refuse := func(path, token string, body any, detail, hint string) {
+		t.Helper()
+		var problem struct {
+			Detail string `json:"detail"`
+			Errors []struct {
+				Message string `json:"message"`
+			} `json:"errors"`
+		}
+		send(path, token, body, http.StatusBadRequest, "urn:openbooks:error:reversal_link_not_allowed", &problem)
+		if problem.Detail != detail || len(problem.Errors) != 1 || problem.Errors[0].Message != hint {
+			t.Fatalf("POST %s refused with %+v, want %q and hint %q", path, problem, detail, hint)
+		}
+	}
 	linked := clean
 	for _, link := range []string{"", original.ID} {
 		linked.ReversesEntryID = &link
-		send(base+"/entries", poster.Secret, linked, http.StatusBadRequest, refused, nil)
-		send(base+"/proposals", poster.Secret, linked, http.StatusBadRequest, refused, nil)
+		for _, path := range []string{"/entries", "/proposals"} {
+			refuse(base+path, poster.Secret, linked,
+				"reverses_entry_id is not allowed when posting or proposing an entry. Nothing was written.",
+				"To reverse an entry, run `books entry reverse <id>`. For any other entry, remove reverses_entry_id and retry.")
+		}
 	}
 	// A proposal stored before links were refused.
 	payload, err := json.Marshal(linked)
@@ -64,7 +79,9 @@ func TestReversalOwnership(t *testing.T) {
 	if _, err := svc.DB().SQL.ExecContext(t.Context(), "UPDATE proposals SET payload_json = ? WHERE id = ?", string(payload), proposal.ID); err != nil {
 		t.Fatal(err)
 	}
-	send(base+"/proposals/"+proposal.ID+"/approve", owner, struct{}{}, http.StatusBadRequest, refused, nil)
+	refuse(base+"/proposals/"+proposal.ID+"/approve", owner, struct{}{},
+		"this proposal carries a reversal link (reverses_entry_id), so it can't be approved. It is still pending: reject it, then reverse the original entry.",
+		"Run `books proposal reject <proposal-id>`, then `books entry reverse <entry-id>`.")
 
 	reverse := base + "/entries/" + original.ID + "/reverse"
 	send(reverse, poster.Secret, struct{}{}, http.StatusForbidden, "urn:openbooks:error:forbidden_pack", nil)
