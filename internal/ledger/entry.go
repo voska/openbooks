@@ -196,7 +196,7 @@ func refuseReversalLink(in PostEntryInput) error {
 	if in.ReversesEntryID == nil {
 		return nil
 	}
-	return errfmt.New(errfmt.ExitUsage, "reversal_link_not_allowed", "reverses_entry_id is not allowed when posting, proposing or approving an entry", "Reverse the original entry instead.", nil)
+	return errfmt.New(errfmt.ExitUsage, "reversal_link_not_allowed", "reverses_entry_id is not allowed when posting or proposing an entry. Nothing was written.", "To reverse an entry, run `books entry reverse <id>`. For any other entry, remove reverses_entry_id and retry.", nil)
 }
 
 // PostEntry validates and atomically posts a balanced double-entry journal entry.
@@ -380,8 +380,14 @@ func (s *Service) ApproveProposal(ctx context.Context, actor auth.Actor, entityS
 				nil,
 			)
 		}
-		if err := refuseReversalLink(prop.Payload); err != nil {
-			return err
+		if prop.Payload.ReversesEntryID != nil {
+			return errfmt.New(
+				errfmt.ExitUsage,
+				"reversal_link_not_allowed",
+				"this proposal carries a reversal link (reverses_entry_id), so it can't be approved. It is still pending: reject it, then reverse the original entry.",
+				"Run `books proposal reject <proposal-id>`, then `books entry reverse <entry-id>`.",
+				nil,
+			)
 		}
 
 		approvedBy := actor.ID
