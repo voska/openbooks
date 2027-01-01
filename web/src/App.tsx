@@ -1,12 +1,24 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { useState, type FormEvent } from 'react';
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom';
 import { BrandMark } from './components/Icons';
 import { Shell } from './components/Shell';
+import { ApiError, api } from './lib/api';
 import { AppProvider, getLastEntitySlug, useApp } from './lib/appContext';
+import settingsOptions from './lib/settingsOptions.json';
 import { AccountsPage } from './pages/AccountsPage';
 import { ClosePage } from './pages/ClosePage';
 import { ContactsPage } from './pages/ContactsPage';
 import { DocumentsPage } from './pages/DocumentsPage';
 import { GeneralLedgerPage } from './pages/GeneralLedgerPage';
+import { InvitePage } from './pages/InvitePage';
 import { JournalPage } from './pages/JournalPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { ProposalsPage } from './pages/ProposalsPage';
@@ -16,6 +28,7 @@ import { ReimbursementsPage } from './pages/ReimbursementsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SchedulesPage } from './pages/SchedulesPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { SetupPage } from './pages/SetupPage';
 import { SignInPage } from './pages/SignInPage';
 
 function BootFrame() {
@@ -60,33 +73,206 @@ function CloseLegacyRedirect() {
   return <Navigate to={`/e/${encodeURIComponent(entity)}/accounting/close${location.search}`} replace />;
 }
 
+function SettingsIndexRedirect() {
+  const { can } = useApp();
+  return <Navigate to={can('token:manage') ? 'people' : 'sources'} replace />;
+}
+
+function slugifyCompany(name: string): string {
+  return name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+}
+
+function NoCompaniesScreen() {
+  const { actor, localOwnerMode, can, refreshEntities, signOut } = useApp();
+  const navigate = useNavigate();
+  const canCreate = can('entity:write');
+  const canSignOut = !localOwnerMode && actor?.auth_method !== 'proxy';
+
+  const [legalName, setLegalName] = useState('');
+  const [slug, setSlug] = useState('');
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [entityType, setEntityType] = useState('smllc');
+  const [taxForm, setTaxForm] = useState('schedule_c');
+  const [basis, setBasis] = useState<'cash' | 'accrual'>('cash');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleCreate = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleanSlug = slug.trim().toLowerCase();
+    const cleanName = legalName.trim();
+    if (!cleanName || !cleanSlug) {
+      setError('Enter a legal name and short URL slug.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await api.createEntity({
+        slug: cleanSlug,
+        legal_name: cleanName,
+        entity_type: entityType,
+        tax_form: taxForm,
+        default_basis: basis,
+        seed_default_chart: true,
+      });
+      await refreshEntities();
+      navigate(`/e/${encodeURIComponent(created.slug)}/home`, { replace: true });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(
+          err.code === 'already_exists'
+            ? 'That slug is already in use. Choose a different one.'
+            : err.detail,
+        );
+      } else {
+        setError("Can't reach OpenBooks. Check your connection and try again.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="signin-stage">
+      <div className="signin-card">
+        <div className="signin-brand">
+          <BrandMark size={28} />
+          <div>
+            <h1 className="t-page">{canCreate ? 'Add your first company' : 'No companies yet'}</h1>
+            {canCreate && (
+              <div className="t-meta muted">Set up the company you want to track in OpenBooks.</div>
+            )}
+          </div>
+        </div>
+
+        {canCreate ? (
+          <form onSubmit={(e) => void handleCreate(e)} className="signin-form">
+            {error && (
+              <div className="notice notice-danger" role="alert">
+                {error}
+              </div>
+            )}
+            <div className="field">
+              <label htmlFor="obk-first-ent-name" className="field-label">
+                Legal name
+              </label>
+              <input
+                id="obk-first-ent-name"
+                className="input"
+                required
+                placeholder="Northwind Advisory, LLC"
+                value={legalName}
+                onChange={(e) => {
+                  setLegalName(e.target.value);
+                  if (!slugTouched) setSlug(slugifyCompany(e.target.value));
+                }}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="obk-first-ent-slug" className="field-label">
+                Short name for web addresses
+              </label>
+              <input
+                id="obk-first-ent-slug"
+                className="input mono"
+                required
+                placeholder="northwind"
+                value={slug}
+                onChange={(e) => {
+                  setSlugTouched(true);
+                  setSlug(e.target.value);
+                }}
+              />
+            </div>
+            <div className="drawer-form-grid-2">
+              <div className="field">
+                <label htmlFor="obk-first-ent-type" className="field-label">
+                  Entity type
+                </label>
+                <select
+                  id="obk-first-ent-type"
+                  className="select"
+                  value={entityType}
+                  onChange={(e) => setEntityType(e.target.value)}
+                >
+                  {settingsOptions.entityTypes.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="obk-first-ent-tax" className="field-label">
+                  Tax form
+                </label>
+                <select
+                  id="obk-first-ent-tax"
+                  className="select"
+                  value={taxForm}
+                  onChange={(e) => setTaxForm(e.target.value)}
+                >
+                  {settingsOptions.taxForms.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="obk-first-ent-basis" className="field-label">
+                Default basis
+              </label>
+              <select
+                id="obk-first-ent-basis"
+                className="select"
+                value={basis}
+                onChange={(e) => setBasis(e.target.value as 'cash' | 'accrual')}
+              >
+                <option value="cash">Cash</option>
+                <option value="accrual">Accrual</option>
+              </select>
+            </div>
+            <button type="submit" className="btn btn-primary btn-full" disabled={busy}>
+              {busy ? 'Creating company…' : 'Create company'}
+            </button>
+          </form>
+        ) : (
+          <div className="signin-form">
+            <p className="muted" style={{ margin: 0 }}>
+              No companies have been shared with you yet. Ask the person who invited you.
+            </p>
+          </div>
+        )}
+
+        {canSignOut && (
+          <div className="signin-alt">
+            <button type="button" className="btn btn-ghost" onClick={() => void signOut()}>
+              Sign out
+            </button>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
+
 function RedirectToLastEntity({ targetView }: { targetView: string }) {
-  const { entities, localOwnerMode, signOut } = useApp();
+  const { entities } = useApp();
   const location = useLocation();
   const last = getLastEntitySlug();
   const chosen =
     (last && entities.find((e) => e.slug === last)?.slug) ?? entities[0]?.slug ?? null;
 
   if (!chosen) {
-    return (
-      <main className="signin-stage">
-        <div className="signin-card">
-          <div className="signin-brand">
-            <BrandMark size={28} />
-            <h1 className="t-page">No companies yet</h1>
-          </div>
-          <p className="muted" style={{ margin: 0 }}>
-            Create your first company with <code className="mono">books entity create</code> or{' '}
-            <code className="mono">books setup</code>.
-          </p>
-          {!localOwnerMode && (
-            <button type="button" className="btn btn-ghost" onClick={signOut}>
-              <span className="text-danger">Sign out</span>
-            </button>
-          )}
-        </div>
-      </main>
-    );
+    return <NoCompaniesScreen />;
   }
   return (
     <Navigate
@@ -97,11 +283,14 @@ function RedirectToLastEntity({ targetView }: { targetView: string }) {
 }
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { booting, actor } = useApp();
+  const { booting, actor, authConfig } = useApp();
   const location = useLocation();
 
   if (booting) return <BootFrame />;
   if (!actor) {
+    if (authConfig?.setup_required) {
+      return <Navigate to="/setup" replace />;
+    }
     return <Navigate to="/sign-in" replace state={{ from: location.pathname + location.search }} />;
   }
   return <>{children}</>;
@@ -118,6 +307,8 @@ function AppRoutes() {
 
   return (
     <Routes>
+      <Route path="/setup" element={booting ? <BootFrame /> : <SetupPage />} />
+      <Route path="/invite/:token" element={<InvitePage />} />
       <Route
         path="/sign-in"
         element={
@@ -174,7 +365,7 @@ function AppRoutes() {
         <Route path="accounting/audit" element={<ClosePage mode="audit" />} />
 
         {/* Settings */}
-        <Route path="settings" element={<Navigate to="sources" replace />} />
+        <Route path="settings" element={<SettingsIndexRedirect />} />
         <Route path="settings/:section" element={<SettingsPage />} />
 
         {/* Legacy v3 & convenience routes redirected cleanly with query preserved */}

@@ -361,6 +361,10 @@ textarea:focus-visible,
   color: #FFFFFF;
 }
 
+[data-theme='dark'] .btn-danger-solid {
+  color: var(--on-accent);
+}
+
 .btn-sm {
   height: 28px;
   padding: 0 10px;
@@ -392,6 +396,10 @@ textarea:focus-visible,
   font-weight: 500;
   cursor: pointer;
   text-align: left;
+}
+
+.btn-link.text-danger {
+  color: var(--danger);
 }
 
 @media (hover: hover) {
@@ -2395,6 +2403,184 @@ tr:focus-within .row-hover-action,
   box-shadow: var(--shadow-card);
 }
 
+.signin-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.signin-divider::before,
+.signin-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.signin-alt {
+  display: flex;
+  justify-content: center;
+}
+
+.input-readonly {
+  background: var(--subtle);
+  color: var(--ink-2);
+}
+
+/* Bordered Choice Group (Settings -> People & access, Company scope picker) */
+.choice-group {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pop);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.choice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.choice-row:last-child {
+  border-bottom: 0;
+}
+
+.choice-row input[type='radio'] {
+  margin: 3px 0 0;
+  flex-shrink: 0;
+}
+
+@media (hover: hover) {
+  .choice-row:hover:not(.choice-row-disabled):not(.choice-row-selected) {
+    background: var(--hover);
+  }
+}
+
+.choice-row-selected {
+  background: var(--selected);
+}
+
+.choice-row-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.choice-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.choice-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.company-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px 12px 38px;
+  border-top: 1px solid var(--border);
+  background: var(--subtle);
+}
+
+.company-check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.company-check-child {
+  padding-left: 22px;
+}
+
+/* People & access list + one-time invite link banner */
+.people-row {
+  cursor: pointer;
+}
+
+.people-name-btn {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  max-width: 100%;
+}
+
+@media (hover: hover) {
+  .people-name-btn:hover {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+
+.invite-link-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-card);
+  background: var(--accent-wash);
+}
+
+.invite-link-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--surface);
+}
+
+.invite-link-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.invite-copy-btn {
+  flex-shrink: 0;
+}
+
+.people-only-owner-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--subtle);
+}
+
 /* Dropzone for CSV/OFX upload */
 .dropzone {
   border: 1px dashed var(--control);
@@ -2751,6 +2937,45 @@ tr:focus-within .tax-add-btn,
     flex-direction: row;
     overflow-x: auto;
     padding-bottom: 4px;
+    padding-right: 24px;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+  }
+
+  .settings-subnav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .settings-subnav .rail-item {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .signin-stage {
+    align-items: flex-start;
+    padding-top: 40px;
+  }
+
+  .signin-alt .btn-link {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .invite-link-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .invite-copy-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .company-check-row {
+    min-height: 44px;
   }
 
   .drawer-dialog {
@@ -2893,7 +3118,8 @@ tr:focus-within .tax-add-btn,
   .input,
   .select,
   .rail-item,
-  .acct-choose-btn {
+  .acct-choose-btn,
+  .company-check-row {
     min-height: 44px;
   }
   .row-hover-action,

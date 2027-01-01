@@ -3,10 +3,115 @@ import type { MoneyDisplay } from './money';
 export interface WhoAmI {
   id: string;
   label: string;
+  email?: string;
+  display_name?: string;
+  auth_method?: 'local' | 'token' | 'password' | 'oidc' | 'proxy' | string;
   role: 'owner' | 'accountant' | 'bookkeeper' | 'agent_proposer' | 'read_only';
   pack: string;
   entity_scope?: string[];
   permissions: string[];
+}
+
+export interface AuthConfig {
+  setup_required: boolean;
+  password_enabled: boolean;
+  oidc_enabled: boolean;
+  oidc_display_name?: string;
+  oidc_login_url?: string;
+  proxy_auth_enabled: boolean;
+  scim_enabled: boolean;
+  local_owner_mode: boolean;
+  public_url?: string;
+}
+
+export type UserStatus = 'invited' | 'active' | 'disabled';
+
+export interface User {
+  id: string;
+  email: string;
+  display_name: string;
+  role: WhoAmI['role'];
+  pack: string;
+  entity_scope?: string[];
+  status: UserStatus;
+  expires_at?: string | null;
+  pending_invite_expires_at?: string | null;
+  external_id?: string | null;
+  scim_managed: boolean;
+  has_password: boolean;
+  has_sso: boolean;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  last_login_at?: string | null;
+  disabled_at?: string | null;
+}
+
+export interface IssuedInvite {
+  user: User;
+  invite_id: string;
+  invite_token: string;
+  invite_path: string;
+  invite_url: string;
+  invite_expires_at: string;
+}
+
+export interface InvitePreview {
+  email: string;
+  display_name: string;
+  role: WhoAmI['role'];
+  pack: string;
+  entity_scope?: string[];
+  entity_names?: string[];
+  access_expires_at?: string | null;
+  invited_by: string;
+  is_password_reset: boolean;
+  expires_at: string;
+}
+
+export interface SessionAuthResponse {
+  user: User;
+  actor: WhoAmI;
+}
+
+export interface SetupOwnerInput {
+  setup_code: string;
+  display_name: string;
+  email: string;
+  password: string;
+}
+
+export interface SignInPasswordInput {
+  email: string;
+  password: string;
+  remember?: boolean;
+}
+
+export interface AcceptInviteInput {
+  display_name?: string;
+  password: string;
+  remember?: boolean;
+}
+
+export interface InviteUserInput {
+  email: string;
+  display_name?: string;
+  role: WhoAmI['role'];
+  pack?: string;
+  entity_scope?: string[];
+  entity_scope_mode?: 'all' | 'selected';
+  expires_at?: string | null;
+}
+
+export interface UpdateUserInput {
+  display_name?: string;
+  role?: WhoAmI['role'];
+  pack?: string;
+  entity_scope?: string[];
+  entity_scope_mode?: 'all' | 'selected';
+  expires_at?: string | null;
+  clear_expiry?: boolean;
+  status?: UserStatus;
 }
 
 export interface Entity {
@@ -730,6 +835,7 @@ export interface IssueTokenInput {
   role: string;
   pack?: string;
   entity_scope?: string[];
+  entity_scope_mode?: 'all' | 'selected';
   expires_at?: string;
 }
 

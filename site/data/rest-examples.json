@@ -2,6 +2,52 @@
   "create-login-session": {
     "label": "laptop-cli"
   },
+  "setup-first-owner": {
+    "setup_code": "OBK-SETUP-DOCS-1234",
+    "display_name": "Alex Owner",
+    "email": "alex@northwind.example",
+    "password": "northwind-owner-passphrase"
+  },
+  "create-web-session": {
+    "email": "alex@northwind.example",
+    "password": "northwind-owner-passphrase",
+    "remember": true
+  },
+  "accept-invite": {
+    "display_name": "Dana Lee",
+    "password": "northwind-cpa-passphrase",
+    "remember": false
+  },
+  "create-user": {
+    "email": "jordan@northwind.example",
+    "display_name": "Jordan Park",
+    "password": "northwind-bookkeeper-passphrase",
+    "role": "bookkeeper",
+    "pack": "all",
+    "entity_scope_mode": "selected",
+    "entity_scope": [
+      "northwind"
+    ]
+  },
+  "invite-user": {
+    "email": "dana@cpa.example",
+    "display_name": "Dana Lee",
+    "role": "accountant",
+    "pack": "tax-preparation",
+    "entity_scope_mode": "selected",
+    "entity_scope": [
+      "northwind"
+    ],
+    "expires_at": "2030-05-01T00:00:00Z"
+  },
+  "update-user": {
+    "role": "read_only",
+    "pack": "reporting-only",
+    "entity_scope_mode": "selected",
+    "entity_scope": [
+      "northwind"
+    ]
+  },
   "approve-login-session": {
     "role": "owner",
     "entity_scope": [

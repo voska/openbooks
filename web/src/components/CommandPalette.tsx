@@ -103,7 +103,10 @@ export function CommandPalette({ entitySlug }: { entitySlug: string }) {
       { id: 'nav-close', group: 'Navigate', label: 'Accounting · Reconcile & close', hint: 'Month-end close & recon', icon: <IconReconcile size={16} />, run: go(`${base}/accounting/close`) },
       { id: 'nav-audit', group: 'Navigate', label: 'Accounting · Audit log', hint: 'Hash-chain integrity', icon: <IconAudit size={16} />, run: go(`${base}/accounting/audit`) },
       { id: 'nav-dimensions', group: 'Navigate', label: 'Settings · Dimensions', hint: 'Classes, departments, projects', icon: <IconDimensions size={16} />, run: go(`${base}/settings/dimensions`) },
-      { id: 'nav-settings', group: 'Navigate', label: 'Settings', hint: 'Sources, rules, companies, keys', icon: <IconSettings size={16} />, run: go(`${base}/settings/sources`) },
+      ...(can('token:manage')
+        ? [{ id: 'nav-people-access', group: 'Navigate', label: 'Settings · People & access', hint: 'Invite CPA, bookkeeper, team', icon: <IconContacts size={16} />, run: go(`${base}/settings/people`) }]
+        : []),
+      { id: 'nav-settings', group: 'Navigate', label: 'Settings', hint: 'People, sources, rules, companies', icon: <IconSettings size={16} />, run: go(`${base}/settings`) },
     ];
 
     if (can('entry:post')) {
@@ -118,7 +121,7 @@ export function CommandPalette({ entitySlug }: { entitySlug: string }) {
     if (can('claim:submit')) {
       list.push({ id: 'act-new-claim', group: 'Actions', label: 'New reimbursement', hint: 'Expense voucher', icon: <IconReimbursements size={16} />, run: go(`${base}/transactions/reimbursements?new=1`) });
     }
-    if (can('entry:post') || can('entry:propose')) {
+    if (can('entry:post') || can('entry:post_adjusting') || can('entry:propose')) {
       list.push({ id: 'act-new-entry', group: 'Actions', label: 'New journal entry', hint: 'Open composer', icon: <IconJournal size={16} />, run: go(`${base}/transactions/entries?new=1`) });
     }
     if (can('source:sync')) {

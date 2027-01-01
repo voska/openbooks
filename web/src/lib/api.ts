@@ -1,10 +1,12 @@
 import type {
+  AcceptInviteInput,
   Account,
   AddClaimLineInput,
   AgingReport,
   Attachment,
   AttachmentLink,
   AuditEvent,
+  AuthConfig,
   BalanceSheetReport,
   BulkPostItem,
   BulkPostResult,
@@ -29,6 +31,9 @@ import type {
   ExpenseClaimLine,
   GeneralLedgerRow,
   IngestRecord,
+  InvitePreview,
+  InviteUserInput,
+  IssuedInvite,
   IssuedToken,
   IssueTokenInput,
   JournalEntry,
@@ -43,6 +48,9 @@ import type {
   SanityCheckReport,
   Schedule,
   ScheduleRun,
+  SessionAuthResponse,
+  SetupOwnerInput,
+  SignInPasswordInput,
   Source,
   StagedListPage,
   StagedSummary,
@@ -50,6 +58,8 @@ import type {
   SyncSummary,
   TokenRecord,
   TrialBalanceReport,
+  UpdateUserInput,
+  User,
   VerifyReport,
   WhoAmI,
 } from './types';
@@ -171,6 +181,67 @@ function qs(params: Record<string, string | number | boolean | undefined | null>
 }
 
 export const api = {
+  authConfig(): Promise<AuthConfig> {
+    return request<AuthConfig>('/v1/auth/config', { skipAuth: true });
+  },
+
+  setupOwner(input: SetupOwnerInput): Promise<SessionAuthResponse> {
+    return request<SessionAuthResponse>('/v1/auth/setup', {
+      method: 'POST',
+      body: input,
+      skipAuth: true,
+    });
+  },
+
+  signInPassword(input: SignInPasswordInput): Promise<SessionAuthResponse> {
+    return request<SessionAuthResponse>('/v1/auth/session', {
+      method: 'POST',
+      body: input,
+      skipAuth: true,
+    });
+  },
+
+  signOutSession(): Promise<{ signed_out: boolean }> {
+    return request<{ signed_out: boolean }>('/v1/auth/session', {
+      method: 'DELETE',
+      skipAuth: true,
+    });
+  },
+
+  previewInvite(token: string): Promise<InvitePreview> {
+    return request<InvitePreview>(`/v1/auth/invites/${enc(token)}`, { skipAuth: true });
+  },
+
+  acceptInvite(token: string, input: AcceptInviteInput): Promise<SessionAuthResponse> {
+    return request<SessionAuthResponse>(`/v1/auth/invites/${enc(token)}/accept`, {
+      method: 'POST',
+      body: input,
+      skipAuth: true,
+    });
+  },
+
+  listUsers(): Promise<User[]> {
+    return request<{ users: User[] }>('/v1/users').then((r) => r.users ?? []);
+  },
+
+  inviteUser(input: InviteUserInput): Promise<IssuedInvite> {
+    return request<IssuedInvite>('/v1/users/invite', { method: 'POST', body: input });
+  },
+
+  reinviteUser(id: string): Promise<IssuedInvite> {
+    return request<IssuedInvite>(`/v1/users/${enc(id)}/reinvite`, { method: 'POST' });
+  },
+
+  updateUser(id: string, input: UpdateUserInput): Promise<User> {
+    return request<User>(`/v1/users/${enc(id)}`, { method: 'PATCH', body: input });
+  },
+
+  revokeUserSessions(id: string): Promise<{ revoked: boolean; user_id: string }> {
+    return request<{ revoked: boolean; user_id: string }>(`/v1/users/${enc(id)}/revoke-sessions`, {
+      method: 'POST',
+    });
+  },
+
   whoami(opts?: { tokenOverride?: string | null; skipAuth?: boolean }): Promise<WhoAmI> {
     return request<WhoAmI>('/v1/whoami', opts);
   },

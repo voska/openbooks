@@ -161,7 +161,11 @@ func TestDocsRESTExamplesExecuteCleanly(t *testing.T) {
 		t.Fatalf("seed EUR entry: %v", err)
 	}
 
-	handler := api.New(svc, api.Options{Version: "0.2.0"}).Handler()
+	handler := api.New(svc, api.Options{
+		Version:       "0.2.0",
+		PublicURL:     "https://books.northwind.example",
+		BootstrapCode: "OBK-SETUP-DOCS-1234",
+	}).Handler()
 
 	testedOps := make(map[string]bool)
 
@@ -217,7 +221,15 @@ func TestDocsRESTExamplesExecuteCleanly(t *testing.T) {
 	}
 
 	// 3. Execute every single documented REST example against the live server.
-	// Auth & tokens
+	// Auth, users, invites & tokens
+	callDoc(t, "setup-first-owner", http.MethodPost, "/v1/auth/setup", "")
+	callDoc(t, "create-web-session", http.MethodPost, "/v1/auth/session", "")
+	createdUser := callDoc(t, "create-user", http.MethodPost, "/v1/users", ownerTok.Secret)
+	callDoc(t, "update-user", http.MethodPatch, "/v1/users/"+strField(createdUser, "id"), ownerTok.Secret)
+	invited := callDoc(t, "invite-user", http.MethodPost, "/v1/users/invite", ownerTok.Secret)
+	inviteToken := strField(invited, "invite_token")
+	callDoc(t, "accept-invite", http.MethodPost, "/v1/auth/invites/"+inviteToken+"/accept", "")
+
 	loginSession := callDoc(t, "create-login-session", http.MethodPost, "/v1/auth/login-sessions", "")
 	sessionID := strField(loginSession, "session_id")
 	callDoc(t, "approve-login-session", http.MethodPost, "/v1/auth/login-sessions/"+sessionID+"/approve", ownerTok.Secret)

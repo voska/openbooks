@@ -182,19 +182,8 @@ func (s *Server) registerAttachmentRoutes() {
 }
 
 func (s *Server) authenticateHTTPRequest(r *http.Request) (auth.Actor, bool) {
-	rawAuth := strings.TrimSpace(r.Header.Get("Authorization"))
-	if rawAuth == "" {
-		if s.opts.AllowLocalOwner {
-			return auth.LocalOwnerActor("local-http"), true
-		}
-		return auth.Actor{}, false
-	}
-	scheme, token, ok := strings.Cut(rawAuth, " ")
-	if !ok || !strings.EqualFold(scheme, "bearer") || strings.TrimSpace(token) == "" {
-		return auth.Actor{}, false
-	}
-	actor, err := s.svc.Tokens().Resolve(r.Context(), token)
-	if err != nil {
+	actor, status, _, _ := s.resolveRequestActor(r)
+	if status != http.StatusOK {
 		return auth.Actor{}, false
 	}
 	return actor, true

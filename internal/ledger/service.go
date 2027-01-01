@@ -42,6 +42,7 @@ func WithFieldCipher(c *auth.FieldCipher) Option {
 type Service struct {
 	db     *store.DB
 	tokens *auth.TokenStore
+	users  *auth.UserStore
 	blobs  blobs.Store
 	cipher *auth.FieldCipher
 }
@@ -51,6 +52,7 @@ func New(db *store.DB, opts ...Option) *Service {
 	svc := &Service{
 		db:     db,
 		tokens: auth.NewTokenStore(db),
+		users:  auth.NewUserStore(db),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -65,6 +67,9 @@ func (s *Service) DB() *store.DB { return s.db }
 
 // Tokens returns the RBAC API token store.
 func (s *Service) Tokens() *auth.TokenStore { return s.tokens }
+
+// Users returns the human user, invite, session, and SCIM store.
+func (s *Service) Users() *auth.UserStore { return s.users }
 
 // AuditEvent represents one immutable row in the SHA-256 hash-chained audit trail.
 type AuditEvent struct {
@@ -84,11 +89,13 @@ type AuditEvent struct {
 	CreatedAt    string  `json:"created_at"`
 }
 
-// resolveActorLabelMap maps raw actor IDs ("token:<id>", "local:<user>") to human labels.
+// resolveActorLabelMap maps raw actor IDs ("token:<id>", "user:<id>", "local:<user>") to human labels.
 func (s *Service) resolveActorLabelMap(ctx context.Context, actorIDs []string) map[string]string {
 	out := make(map[string]string, len(actorIDs))
 	tokenIDs := make([]string, 0)
 	seenTok := map[string]bool{}
+	userIDs := make([]string, 0)
+	seenUser := map[string]bool{}
 	for _, id := range actorIDs {
 		if id == "" {
 			continue
@@ -98,29 +105,53 @@ func (s *Service) resolveActorLabelMap(ctx context.Context, actorIDs []string) m
 				seenTok[rest] = true
 				tokenIDs = append(tokenIDs, rest)
 			}
+		} else if rest, ok := strings.CutPrefix(id, "user:"); ok && rest != "" {
+			if !seenUser[rest] {
+				seenUser[rest] = true
+				userIDs = append(userIDs, rest)
+			}
 		} else if rest, ok := strings.CutPrefix(id, "local:"); ok && rest != "" {
 			out[id] = rest
 		} else {
 			out[id] = id
 		}
 	}
-	if len(tokenIDs) == 0 {
-		return out
+	if len(tokenIDs) > 0 {
+		placeholders := strings.TrimRight(strings.Repeat("?,", len(tokenIDs)), ",")
+		args := make([]any, len(tokenIDs))
+		for i, tid := range tokenIDs {
+			args[i] = tid
+		}
+		rows, err := s.db.SQL.QueryContext(ctx, s.db.Rebind(`SELECT id, label FROM api_tokens WHERE id IN (`+placeholders+`)`), args...)
+		if err == nil {
+			for rows.Next() {
+				var tid, label string
+				if err := rows.Scan(&tid, &label); err == nil && label != "" {
+					out["token:"+tid] = label
+				}
+			}
+			_ = rows.Close()
+		}
 	}
-	placeholders := strings.TrimRight(strings.Repeat("?,", len(tokenIDs)), ",")
-	args := make([]any, len(tokenIDs))
-	for i, tid := range tokenIDs {
-		args[i] = tid
-	}
-	rows, err := s.db.SQL.QueryContext(ctx, s.db.Rebind(`SELECT id, label FROM api_tokens WHERE id IN (`+placeholders+`)`), args...)
-	if err != nil {
-		return out
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var tid, label string
-		if err := rows.Scan(&tid, &label); err == nil && label != "" {
-			out["token:"+tid] = label
+	if len(userIDs) > 0 {
+		placeholders := strings.TrimRight(strings.Repeat("?,", len(userIDs)), ",")
+		args := make([]any, len(userIDs))
+		for i, uid := range userIDs {
+			args[i] = uid
+		}
+		rows, err := s.db.SQL.QueryContext(ctx, s.db.Rebind(`SELECT id, email, display_name FROM users WHERE id IN (`+placeholders+`)`), args...)
+		if err == nil {
+			for rows.Next() {
+				var uid, email, displayName string
+				if err := rows.Scan(&uid, &email, &displayName); err == nil {
+					if strings.TrimSpace(displayName) != "" && !strings.EqualFold(displayName, email) {
+						out["user:"+uid] = fmt.Sprintf("%s (%s)", strings.TrimSpace(displayName), email)
+					} else {
+						out["user:"+uid] = email
+					}
+				}
+			}
+			_ = rows.Close()
 		}
 	}
 	return out

@@ -54,6 +54,8 @@ entity = "northwind"
 
 ## Environment variables
 
+All `BOOKS_*` environment variables — including database, blob storage, OIDC SSO (`BOOKS_OIDC_*`), SCIM 2.0 (`BOOKS_SCIM_TOKEN`), trusted reverse-proxy headers (`BOOKS_TRUSTED_PROXY_*`), and server setup (`BOOKS_PUBLIC_URL`, `BOOKS_BOOTSTRAP_CODE`) — are extracted directly from the CLI flag definitions:
+
 <!-- @ref:env -->
 
 ## Verify resolved configuration

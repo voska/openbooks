@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -15,14 +16,16 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/voska/openbooks/internal/auth"
-	"github.com/voska/openbooks/internal/domain"
 	"github.com/voska/openbooks/internal/errfmt"
 	"github.com/voska/openbooks/internal/ledger"
 	booksmcp "github.com/voska/openbooks/internal/mcp"
 	"github.com/voska/openbooks/internal/webui"
 )
 
-type actorCtxKey struct{}
+type (
+	actorCtxKey       struct{}
+	httpRequestCtxKey struct{}
+)
 
 // Options configures the OpenBooks HTTP API server.
 type Options struct {
@@ -39,15 +42,28 @@ type Options struct {
 	UICSS string
 	// CORSOrigins enables cross-origin API access for externally hosted Web UIs.
 	CORSOrigins []string
+	// PublicURL is the external origin (e.g. https://books.example.com) used for OIDC callbacks and invite links.
+	PublicURL string
+	// BootstrapCode guards first-run web owner setup (/v1/auth/setup) when zero users exist.
+	BootstrapCode string
+	// OIDC configures optional OpenID Connect SSO.
+	OIDC auth.OIDCConfig
+	// SCIMToken activates SCIM 2.0 provisioning under /scim/v2/* when non-empty.
+	SCIMToken string
+	// TrustedProxy configures optional reverse-proxy identity headers behind trusted peer CIDRs.
+	TrustedProxy auth.TrustedProxyConfig
 }
 
 // Server wires the Huma v2 OpenAPI 3.1 router and authentication middleware
 // directly onto the single-source-of-truth ledger.Service.
 type Server struct {
-	svc     *ledger.Service
-	mux     *http.ServeMux
-	humaAPI huma.API
-	opts    Options
+	svc           *ledger.Service
+	mux           *http.ServeMux
+	humaAPI       huma.API
+	opts          Options
+	oidcAuth      *auth.OIDCAuthenticator
+	proxyMatcher  *auth.TrustedProxyMatcher
+	bootstrapCode string
 }
 
 // New creates a fully wired OpenBooks HTTP API Server.
@@ -74,26 +90,42 @@ func New(svc *ledger.Service, opts Options) *Server {
 
 	humaAPI := humago.New(mux, cfg)
 
+	var oidcAuth *auth.OIDCAuthenticator
+	if opts.OIDC.Enabled() {
+		if a, err := auth.NewOIDCAuthenticator(opts.OIDC); err == nil {
+			oidcAuth = a
+		}
+	}
+	var proxyMatcher *auth.TrustedProxyMatcher
+	if pm, err := auth.ParseTrustedProxy(opts.TrustedProxy); err == nil {
+		proxyMatcher = pm
+	}
+
 	s := &Server{
-		svc:     svc,
-		mux:     mux,
-		humaAPI: humaAPI,
-		opts:    opts,
+		svc:           svc,
+		mux:           mux,
+		humaAPI:       humaAPI,
+		opts:          opts,
+		oidcAuth:      oidcAuth,
+		proxyMatcher:  proxyMatcher,
+		bootstrapCode: strings.TrimSpace(opts.BootstrapCode),
 	}
 
 	humaAPI.UseMiddleware(s.authMiddleware)
 	s.registerSystemRoutes()
+	s.registerUserAndAuthRoutes()
 	s.registerCLILoginRoutes()
+	s.registerSCIMRoutes()
 	s.registerLedgerRoutes()
 	s.registerMilestone2Routes()
 	s.registerMilestone3Routes()
 	s.registerMilestone5Routes()
 
-	// Mount stateless Streamable HTTP MCP 2026-07-28 server at /mcp behind identical Bearer auth.
+	// Mount stateless Streamable HTTP MCP 2026-07-28 server at /mcp behind identical auth.
 	s.mux.Handle("/mcp", booksmcp.NewHTTPHandler(s.svc, s.opts.Version, s.authenticateHTTPRequest))
 
 	// Mount embedded (or --ui-dir / --no-ui) SPA at / with no HTTP method prefix so it
-	// never conflicts with /mcp, while returning JSON 404 for unknown /v1/* paths.
+	// never conflicts with /mcp or /scim, while returning JSON 404 for unknown /v1/* paths.
 	s.mux.Handle("/", webui.HandlerWithOptions(webui.Options{
 		Dir:           opts.UIDir,
 		Disabled:      opts.NoUI,
@@ -103,15 +135,26 @@ func New(svc *ledger.Service, opts Options) *Server {
 	return s
 }
 
-// Handler returns the root http.Handler serving /healthz, /v1/*, /v1/openapi.json, /v1/docs, /mcp, and /.
+// Handler returns the root http.Handler serving /healthz, /v1/*, /v1/openapi.json, /v1/docs, /mcp, /scim/v2/*, and /.
 func (s *Server) Handler() http.Handler {
+	var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), httpRequestCtxKey{}, r)
+		s.mux.ServeHTTP(w, r.WithContext(ctx))
+	})
 	if s.opts.AllowLocalOwner {
-		return localOwnerMiddleware(s.mux)
+		return localOwnerMiddleware(h)
 	}
 	if len(s.opts.CORSOrigins) == 0 {
-		return s.mux
+		return h
 	}
-	return corsMiddleware(s.opts.CORSOrigins, s.mux)
+	return corsMiddleware(s.opts.CORSOrigins, h)
+}
+
+func httpRequestFromCtx(ctx context.Context) *http.Request {
+	if r, ok := ctx.Value(httpRequestCtxKey{}).(*http.Request); ok {
+		return r
+	}
+	return nil
 }
 
 // localOwnerMiddleware confines unauthenticated owner access to processes on this
@@ -225,43 +268,149 @@ var publicOperations = map[string]bool{
 	"list-packs":           true,
 	"create-login-session": true,
 	"poll-login-session":   true,
+	"get-auth-config":      true,
+	"setup-first-owner":    true,
+	"create-web-session":   true,
+	"delete-web-session":   true,
+	"preview-invite":       true,
+	"accept-invite":        true,
+}
+
+func (s *Server) isSameOriginBrowserRequest(r *http.Request) bool {
+	if r == nil {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))) {
+	case "same-origin":
+		return true
+	case "", "none":
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		if origin == "" {
+			return true
+		}
+		if pub := strings.TrimRight(strings.TrimSpace(s.opts.PublicURL), "/"); pub != "" && strings.EqualFold(origin, pub) {
+			return true
+		}
+		if u, err := url.Parse(origin); err == nil && strings.EqualFold(u.Host, r.Host) {
+			return true
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func isUnsafeHTTPMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	default:
+		return true
+	}
+}
+
+// resolveRequestActor resolves authentication in strict precedence order:
+// 1. Authorization: Bearer <token>
+// 2. HttpOnly obk_session cookie (with same-origin CSRF check on unsafe methods)
+// 3. Trusted reverse-proxy identity header (strict CIDR allowlist + CSRF check on unsafe methods)
+// 4. Local owner fallback (loopback + same-origin only)
+func (s *Server) resolveRequestActor(r *http.Request) (auth.Actor, int, string, string) {
+	if r == nil {
+		return auth.Actor{}, http.StatusUnauthorized, "authentication required", ""
+	}
+	rawAuth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if rawAuth != "" {
+		scheme, token, ok := strings.Cut(rawAuth, " ")
+		if !ok || !strings.EqualFold(scheme, "bearer") || strings.TrimSpace(token) == "" {
+			return auth.Actor{}, http.StatusUnauthorized, "malformed Authorization header", "Expected format: Authorization: Bearer <token>"
+		}
+		actor, err := s.svc.Tokens().Resolve(r.Context(), token)
+		if err != nil {
+			detail := err.Error()
+			var coded *errfmt.CodedError
+			if errors.As(err, &coded) {
+				detail = coded.Detail
+			}
+			return auth.Actor{}, http.StatusUnauthorized, detail, ""
+		}
+		actor.AuthMethod = "token"
+		return actor, http.StatusOK, "", ""
+	}
+
+	if c, err := r.Cookie(auth.SessionCookieName); err == nil && strings.TrimSpace(c.Value) != "" {
+		if isUnsafeHTTPMethod(r.Method) && !s.isSameOriginBrowserRequest(r) {
+			return auth.Actor{}, http.StatusForbidden, "cross-origin cookie request rejected", ""
+		}
+		actor, _, err := s.svc.Users().ResolveSession(r.Context(), c.Value)
+		if err == nil {
+			return actor, http.StatusOK, "", ""
+		}
+		if s.proxyMatcher == nil && !s.opts.AllowLocalOwner {
+			detail := err.Error()
+			status := http.StatusUnauthorized
+			var coded *errfmt.CodedError
+			if errors.As(err, &coded) {
+				detail = coded.Detail
+				if coded.Exit == errfmt.ExitForbidden {
+					status = http.StatusForbidden
+				}
+			}
+			return auth.Actor{}, status, detail, ""
+		}
+	}
+
+	if s.proxyMatcher != nil {
+		if email, name, ok := s.proxyMatcher.ExtractIdentity(r); ok {
+			if isUnsafeHTTPMethod(r.Method) && !s.isSameOriginBrowserRequest(r) {
+				return auth.Actor{}, http.StatusForbidden, "cross-origin browser request rejected", ""
+			}
+			u, err := s.svc.Users().ResolveProxyUser(r.Context(), email, name, s.proxyMatcher.AutoProvisionRole())
+			if err != nil {
+				detail := err.Error()
+				status := http.StatusForbidden
+				var coded *errfmt.CodedError
+				if errors.As(err, &coded) {
+					detail = coded.Detail
+					if coded.Exit == errfmt.ExitAuthRequired {
+						status = http.StatusUnauthorized
+					}
+				}
+				return auth.Actor{}, status, detail, ""
+			}
+			return auth.ActorFromUser(u, "proxy"), http.StatusOK, "", ""
+		}
+	}
+
+	if s.opts.AllowLocalOwner {
+		actor := auth.LocalOwnerActor("local-http")
+		actor.AuthMethod = "local"
+		return actor, http.StatusOK, "", ""
+	}
+
+	return auth.Actor{}, http.StatusUnauthorized, "authentication required", "Sign in to the web UI or pass Authorization: Bearer <token>"
 }
 
 func (s *Server) authMiddleware(ctx huma.Context, next func(huma.Context)) {
 	op := ctx.Operation()
 	if op != nil && publicOperations[op.OperationID] {
+		if op.OperationID == "delete-web-session" {
+			if r := httpRequestFromCtx(ctx.Context()); r != nil && !s.isSameOriginBrowserRequest(r) {
+				_ = huma.WriteErr(s.humaAPI, ctx, http.StatusForbidden, "cross-origin session logout rejected")
+				return
+			}
+		}
 		next(ctx)
 		return
 	}
 
-	rawAuth := strings.TrimSpace(ctx.Header("Authorization"))
-	if rawAuth == "" {
-		if s.opts.AllowLocalOwner {
-			ctx = huma.WithValue(ctx, actorCtxKey{}, auth.LocalOwnerActor("local-http"))
-			next(ctx)
-			return
+	r := httpRequestFromCtx(ctx.Context())
+	actor, status, detail, hint := s.resolveRequestActor(r)
+	if status != http.StatusOK {
+		if hint != "" {
+			_ = huma.WriteErr(s.humaAPI, ctx, status, detail, &huma.ErrorDetail{Message: hint, Location: "header.Authorization"})
+		} else {
+			_ = huma.WriteErr(s.humaAPI, ctx, status, detail)
 		}
-		_ = huma.WriteErr(s.humaAPI, ctx, http.StatusUnauthorized, "bearer token required",
-			&huma.ErrorDetail{Message: "Pass Authorization: Bearer <token>", Location: "header.Authorization"})
-		return
-	}
-
-	scheme, token, ok := strings.Cut(rawAuth, " ")
-	if !ok || !strings.EqualFold(scheme, "bearer") || strings.TrimSpace(token) == "" {
-		_ = huma.WriteErr(s.humaAPI, ctx, http.StatusUnauthorized, "malformed Authorization header",
-			&huma.ErrorDetail{Message: "Expected format: Authorization: Bearer <token>", Location: "header.Authorization"})
-		return
-	}
-
-	actor, err := s.svc.Tokens().Resolve(ctx.Context(), token)
-	if err != nil {
-		status := http.StatusUnauthorized
-		detail := err.Error()
-		var coded *errfmt.CodedError
-		if errors.As(err, &coded) {
-			detail = coded.Detail
-		}
-		_ = huma.WriteErr(s.humaAPI, ctx, status, detail)
 		return
 	}
 
@@ -353,14 +502,6 @@ func (s *Server) registerSystemRoutes() {
 		}, nil
 	})
 
-	type whoamiBody struct {
-		ID          string            `json:"id"`
-		Label       string            `json:"label"`
-		Role        domain.Role       `json:"role"`
-		Pack        auth.PackName     `json:"pack"`
-		EntityScope []string          `json:"entity_scope,omitempty"`
-		Permissions []auth.Permission `json:"permissions"`
-	}
 	huma.Register(s.humaAPI, huma.Operation{
 		OperationID: "whoami",
 		Method:      http.MethodGet,
@@ -369,16 +510,8 @@ func (s *Server) registerSystemRoutes() {
 		Tags:        []string{"Auth"},
 		Security:    bearerSecurity,
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body whoamiBody }, error) {
-		actor := actorFromCtx(ctx)
 		return &struct{ Body whoamiBody }{
-			Body: whoamiBody{
-				ID:          actor.ID,
-				Label:       actor.Label,
-				Role:        actor.Role,
-				Pack:        actor.Pack,
-				EntityScope: actor.EntityScope,
-				Permissions: actor.EffectivePermissions(),
-			},
+			Body: buildWhoAmI(actorFromCtx(ctx)),
 		}, nil
 	})
 
@@ -401,7 +534,10 @@ func (s *Server) registerSystemRoutes() {
 
 	// Token management
 	type issueTokenReq struct {
-		Body auth.IssueTokenInput
+		Body struct {
+			auth.IssueTokenInput
+			EntityScopeMode string `json:"entity_scope_mode,omitempty" doc:"Optional 'all' or 'selected' (when 'selected', entity_scope must be non-empty)"`
+		}
 	}
 	huma.Register(s.humaAPI, huma.Operation{
 		OperationID:   "create-token",
@@ -412,7 +548,10 @@ func (s *Server) registerSystemRoutes() {
 		Tags:          []string{"Auth"},
 		Security:      bearerSecurity,
 	}, func(ctx context.Context, in *issueTokenReq) (*struct{ Body auth.IssuedToken }, error) {
-		tok, err := s.svc.Tokens().Issue(ctx, actorFromCtx(ctx), in.Body)
+		if strings.EqualFold(strings.TrimSpace(in.Body.EntityScopeMode), "selected") && len(in.Body.EntityScope) == 0 {
+			return nil, mapError(errfmt.New(errfmt.ExitUsage, "entity_scope_required", "select at least one company when restricting access to specific companies", "", nil))
+		}
+		tok, err := s.svc.Tokens().Issue(ctx, actorFromCtx(ctx), in.Body.IssueTokenInput)
 		if err != nil {
 			return nil, mapError(err)
 		}

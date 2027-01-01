@@ -20,7 +20,7 @@ func TestDryRunDispatch(t *testing.T) {
 			"proposal list", "attach list", "source list", "rule list", "queue list", "reconcile list", "reconcile coverage",
 			"claim list", "claim show", "counterparty list", "document list", "schedule list", "period list",
 			"report trial-balance", "report pnl", "report balance-sheet", "report cash-flow", "report gl", "report aging", "report 1099",
-			"report sanity-check", "group trial-balance", "token list", "verify", "audit-log", "auth status",
+			"report sanity-check", "group trial-balance", "user list", "token list", "verify", "audit-log", "auth status",
 			"procedures list", "procedures show", "version", "exit-codes", "schema":
 			allowed = true
 		case "setup", "login", "logout", "entity create", "account create", "account tax-map", "account archive",
@@ -30,7 +30,8 @@ func TestDryRunDispatch(t *testing.T) {
 			"reconcile start", "reconcile finalize", "claim create", "claim add-line", "claim submit", "claim approve", "claim settle",
 			"counterparty create", "counterparty reveal-tin", "document create", "document issue", "document void", "payment record",
 			"schedule create", "schedule run", "fx revalue", "export cpa-packet", "import statement", "import qbo", "import payroll",
-			"period lock", "period reopen", "token create", "token revoke", "serve", "mcp serve",
+			"period lock", "period reopen", "user create", "user invite", "user reinvite", "user update", "user disable", "user enable", "user revoke-sessions",
+			"token create", "token revoke", "serve", "mcp serve",
 			"auth backup-key (export-key)", "auth restore-key", "auth rotate-key", "auth set-master-key", "auth set-token":
 		default:
 			t.Errorf("classify new command %s", path)

@@ -5,25 +5,50 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getStoredToken, setStoredToken } from '../lib/api';
 import { SignInPage } from './SignInPage';
 
-vi.mock('../lib/appContext', () => ({ useApp: () => ({ signIn: vi.fn() }) }));
+vi.mock('../lib/appContext', () => ({
+  useApp: () => ({
+    authConfig: {
+      setup_required: false,
+      password_enabled: true,
+      oidc_enabled: true,
+      oidc_display_name: 'Google',
+      oidc_login_url: '/v1/auth/oidc/start',
+      proxy_auth_enabled: false,
+      scim_enabled: false,
+      local_owner_mode: false,
+    },
+    signIn: vi.fn(),
+    signInWithPassword: vi.fn(),
+  }),
+}));
 
-function renderCheckbox() {
-  const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(SignInPage)));
+function renderCheckbox(initialEntry: string) {
+  const html = renderToStaticMarkup(
+    createElement(MemoryRouter, { initialEntries: [initialEntry] }, createElement(SignInPage)),
+  );
   const checkbox = html.match(/<input[^>]*type="checkbox"[^>]*>/)?.[0] ?? '';
   const helpId = checkbox.match(/aria-describedby="([^"]+)"/)?.[1];
   const help = helpId ? html.match(new RegExp(`id="${helpId}"[^>]*>([^<]+)<`))?.[1] : undefined;
-  return { checkbox, help };
+  return { html, checkbox, help };
 }
 
-describe('SignInPage remember choice', () => {
-  it('starts unchecked', () => {
-    const { checkbox } = renderCheckbox();
+describe('SignInPage', () => {
+  it('renders SSO link and password form on /sign-in with unchecked keep-signed-in choice', () => {
+    const { html, checkbox, help } = renderCheckbox('/sign-in');
+    expect(html).toContain('Sign in to OpenBooks');
+    expect(html).toContain('href="/v1/auth/oidc/start"');
+    expect(html).toContain('Continue with Google');
+    expect(html).toContain('Sign in with an API key');
     expect(checkbox).toContain('type="checkbox"');
     expect(checkbox).not.toMatch(/\schecked\b/);
+    expect(help).toMatch(/shared computer/i);
   });
 
-  it('describes what each choice does before the user signs in', () => {
-    const { help } = renderCheckbox();
+  it('renders the API key remember choice unchecked on /sign-in?method=key', () => {
+    const { html, checkbox, help } = renderCheckbox('/sign-in?method=key');
+    expect(html).toContain('Back to sign in');
+    expect(checkbox).toContain('type="checkbox"');
+    expect(checkbox).not.toMatch(/\schecked\b/);
     expect(help).toMatch(/until you sign out/i);
     expect(help).toMatch(/shared computer/i);
     expect(help).toMatch(/each new tab/i);

@@ -368,6 +368,54 @@ func (c *Client) RevokeToken(ctx context.Context, id string) error {
 	return c.DoJSON(ctx, http.MethodPost, "/v1/tokens/"+url.PathEscape(id)+"/revoke", nil, nil, nil)
 }
 
+// IssuedInviteResult wraps an issued user invite with its server-computed URL.
+type IssuedInviteResult struct {
+	auth.IssuedInvite
+	InviteURL string `json:"invite_url"`
+}
+
+// ListUsers calls GET /v1/users.
+func (c *Client) ListUsers(ctx context.Context) ([]auth.User, error) {
+	var resp struct {
+		Users []auth.User `json:"users"`
+	}
+	err := c.DoJSON(ctx, http.MethodGet, "/v1/users", nil, nil, &resp)
+	return resp.Users, err
+}
+
+// CreateUser calls POST /v1/users.
+func (c *Client) CreateUser(ctx context.Context, in auth.CreateUserInput) (auth.User, error) {
+	var out auth.User
+	err := c.DoJSON(ctx, http.MethodPost, "/v1/users", nil, in, &out)
+	return out, err
+}
+
+// InviteUser calls POST /v1/users/invite.
+func (c *Client) InviteUser(ctx context.Context, in auth.InviteUserInput) (IssuedInviteResult, error) {
+	var out IssuedInviteResult
+	err := c.DoJSON(ctx, http.MethodPost, "/v1/users/invite", nil, in, &out)
+	return out, err
+}
+
+// ReinviteUser calls POST /v1/users/{id}/reinvite.
+func (c *Client) ReinviteUser(ctx context.Context, id string) (IssuedInviteResult, error) {
+	var out IssuedInviteResult
+	err := c.DoJSON(ctx, http.MethodPost, "/v1/users/"+url.PathEscape(id)+"/reinvite", nil, nil, &out)
+	return out, err
+}
+
+// UpdateUser calls PATCH /v1/users/{id}.
+func (c *Client) UpdateUser(ctx context.Context, id string, in auth.UpdateUserInput) (auth.User, error) {
+	var out auth.User
+	err := c.DoJSON(ctx, http.MethodPatch, "/v1/users/"+url.PathEscape(id), nil, in, &out)
+	return out, err
+}
+
+// RevokeUserSessions calls POST /v1/users/{id}/revoke-sessions.
+func (c *Client) RevokeUserSessions(ctx context.Context, id string) error {
+	return c.DoJSON(ctx, http.MethodPost, "/v1/users/"+url.PathEscape(id)+"/revoke-sessions", nil, nil, nil)
+}
+
 // SyncSource calls POST /v1/entities/{entity}/sources/{id}/sync.
 func (c *Client) SyncSource(ctx context.Context, entitySlug, sourceID, startDate, endDate string) (ledger.SyncSummary, error) {
 	var out ledger.SyncSummary

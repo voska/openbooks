@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ApiError, api, getStoredToken, setStoredToken } from './api';
-import type { Entity, VerifyReport, WhoAmI } from './types';
+import type { AuthConfig, Entity, VerifyReport, WhoAmI } from './types';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 
@@ -46,13 +46,17 @@ interface VerifyState {
 
 interface AppContextValue {
   booting: boolean;
+  authConfig: AuthConfig | null;
+  refreshAuthConfig: () => Promise<AuthConfig | null>;
   actor: WhoAmI | null;
   localOwnerMode: boolean;
   entities: Entity[];
   theme: ThemePref;
   setTheme: (pref: ThemePref) => void;
   signIn: (token: string, remember: boolean) => Promise<WhoAmI>;
-  signOut: () => void;
+  signInWithPassword: (email: string, password: string, remember: boolean) => Promise<WhoAmI>;
+  completeSessionAuth: (actor: WhoAmI) => Promise<WhoAmI>;
+  signOut: () => Promise<void>;
   refreshEntities: () => Promise<Entity[]>;
   can: (permission: string) => boolean;
   countsByEntity: Record<string, SidebarCounts>;
@@ -88,6 +92,7 @@ function applyThemeToDOM(pref: ThemePref): void {
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [booting, setBooting] = useState(true);
+  const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
   const [actor, setActor] = useState<WhoAmI | null>(null);
   const [localOwnerMode, setLocalOwnerMode] = useState(false);
   const [entities, setEntities] = useState<Entity[]>([]);
@@ -144,17 +149,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return list;
   }, []);
 
+  const refreshAuthConfig = useCallback(async (): Promise<AuthConfig | null> => {
+    try {
+      const cfg = await api.authConfig();
+      setAuthConfig(cfg);
+      return cfg;
+    } catch {
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
+        const cfgPromise = api.authConfig().catch(() => null);
         const stored = getStoredToken();
         if (stored) {
           try {
-            const me = await api.whoami({ tokenOverride: stored });
+            const [me, cfg] = await Promise.all([
+              api.whoami({ tokenOverride: stored }),
+              cfgPromise,
+            ]);
             if (cancelled) return;
+            if (cfg) setAuthConfig(cfg);
             setActor(me);
-            setLocalOwnerMode(false);
+            setLocalOwnerMode(me.auth_method === 'local');
             const ents = await api.listEntities();
             if (!cancelled) setEntities(ents);
             return;
@@ -164,11 +184,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
             }
           }
         }
+
+        const cfg = await cfgPromise;
+        if (!cancelled && cfg) setAuthConfig(cfg);
+
         try {
+          // Authenticates via HttpOnly obk_session cookie, trusted reverse-proxy headers, or local owner mode.
           const me = await api.whoami({ skipAuth: true });
           if (cancelled) return;
           setActor(me);
-          setLocalOwnerMode(true);
+          setLocalOwnerMode(me.auth_method === 'local');
           const ents = await api.listEntities();
           if (!cancelled) setEntities(ents);
         } catch {
@@ -191,14 +216,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const me = await api.whoami({ tokenOverride: clean });
     setStoredToken(clean, remember);
     setActor(me);
-    setLocalOwnerMode(false);
+    setLocalOwnerMode(me.auth_method === 'local');
     const ents = await api.listEntities();
     setEntities(ents);
     return me;
   }, []);
 
-  const signOut = useCallback(() => {
+  const completeSessionAuth = useCallback(async (me: WhoAmI): Promise<WhoAmI> => {
     setStoredToken(null);
+    setActor(me);
+    setLocalOwnerMode(me.auth_method === 'local');
+    const ents = await api.listEntities().catch(() => []);
+    setEntities(ents);
+    return me;
+  }, []);
+
+  const signInWithPassword = useCallback(
+    async (email: string, password: string, remember: boolean): Promise<WhoAmI> => {
+      const res = await api.signInPassword({ email: email.trim(), password, remember });
+      return completeSessionAuth(res.actor);
+    },
+    [completeSessionAuth],
+  );
+
+  const signOut = useCallback(async () => {
+    setStoredToken(null);
+    try {
+      await api.signOutSession();
+    } catch {
+      // ignore network failure on sign-out and clear local state anyway
+    }
     setActor(null);
     setLocalOwnerMode(false);
     setEntities([]);
@@ -209,7 +256,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const can = useCallback(
     (permission: string): boolean => {
-      if (!actor) return false;
+      if (!actor || !Array.isArray(actor.permissions)) return false;
       return actor.permissions.includes(permission);
     },
     [actor],
@@ -281,12 +328,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AppContextValue>(
     () => ({
       booting,
+      authConfig,
+      refreshAuthConfig,
       actor,
       localOwnerMode,
       entities,
       theme,
       setTheme,
       signIn,
+      signInWithPassword,
+      completeSessionAuth,
       signOut,
       refreshEntities,
       can,
@@ -307,12 +358,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }),
     [
       booting,
+      authConfig,
+      refreshAuthConfig,
       actor,
       localOwnerMode,
       entities,
       theme,
       setTheme,
       signIn,
+      signInWithPassword,
+      completeSessionAuth,
       signOut,
       refreshEntities,
       can,

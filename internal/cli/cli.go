@@ -301,6 +301,7 @@ type Root struct {
 	Period       PeriodCmd       `cmd:"" help:"Lock (soft_close / hard_close) and reopen accounting periods."`
 	Report       ReportCmd       `cmd:"" help:"Run deterministic standalone financial reports."`
 	Group        GroupCmd        `cmd:"" help:"Run ASC 810 multi-entity consolidated reports with eliminations."`
+	User         UserCmd         `cmd:"" help:"Manage human user accounts, one-time invite links, and browser sessions."`
 	Token        TokenCmd        `cmd:"" help:"Issue, list, and revoke scoped RBAC API bearer tokens."`
 	Verify       VerifyCmd       `cmd:"" help:"Verify SHA-256 audit hash chain, posted entry balances, and intercompany pairs."`
 	AuditLog     AuditLogCmd     `cmd:"" name:"audit-log" help:"Inspect the tamper-evident SHA-256 hash-chained audit trail."`
@@ -348,7 +349,7 @@ func allowsDryRun(path string) bool {
 		"claim list", "claim show", "counterparty list", "document list", "schedule list", "period list",
 		"report trial-balance", "report pnl", "report balance-sheet", "report cash-flow",
 		"report gl", "report aging", "report 1099", "report sanity-check", "group trial-balance",
-		"token list", "verify", "audit-log", "auth status", "procedures list", "procedures show",
+		"user list", "token list", "verify", "audit-log", "auth status", "procedures list", "procedures show",
 		"version", "exit-codes", "schema":
 		return true
 	}

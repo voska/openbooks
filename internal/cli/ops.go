@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/http"
@@ -353,13 +354,32 @@ func (c *AuditLogCmd) Run(g *Globals) error {
 // ServeCmd starts the embedded OpenAPI 3.1 HTTP REST + Streamable HTTP MCP + Web UI server.
 type ServeCmd struct {
 	Bind            string        `default:"127.0.0.1:8080" env:"BOOKS_BIND" help:"Address and port to listen on."`
+	PublicURL       string        `name:"public-url" env:"BOOKS_PUBLIC_URL" help:"External origin (e.g. https://books.example.com) used for OIDC callbacks and invite links."`
 	AllowLocalOwner bool          `name:"allow-local-owner" help:"Allow unauthenticated requests as local owner (localhost dev only)."`
+	BootstrapCode   string        `name:"bootstrap-code" env:"BOOKS_BOOTSTRAP_CODE" help:"One-time setup code for creating the first owner account in the web UI (auto-generated if empty)."`
 	EnableScheduler bool          `name:"enable-scheduler" env:"BOOKS_ENABLE_SCHEDULER" help:"Run DB-leased background bank/payroll sync sweeps."`
 	SyncInterval    time.Duration `name:"sync-interval" default:"6h" help:"Background sync sweep interval when --enable-scheduler is set."`
 	UIDir           string        `name:"ui-dir" env:"BOOKS_UI_DIR" help:"Serve a custom static web UI directory instead of the embedded UI (PocketBase-style swap)."`
 	NoUI            bool          `name:"no-ui" env:"BOOKS_NO_UI" help:"Disable the web UI completely (headless REST API + MCP only)."`
 	UICSS           string        `name:"ui-css" env:"BOOKS_UI_CSS" help:"Path to a custom CSS skin file served at /custom.css and linked into the built-in UI."`
 	CORSOrigins     []string      `name:"cors-origin" env:"BOOKS_CORS_ORIGINS" help:"Allowed CORS origins for externally hosted web UIs (comma-separated or repeatable)."`
+
+	// OpenID Connect (OIDC) SSO
+	OIDCIssuer         string   `name:"oidc-issuer" env:"BOOKS_OIDC_ISSUER" help:"OIDC issuer URL (e.g. https://accounts.google.com, Okta, Entra ID, Authentik)."`
+	OIDCClientID       string   `name:"oidc-client-id" env:"BOOKS_OIDC_CLIENT_ID" help:"OIDC OAuth client ID."`
+	OIDCClientSecret   string   `name:"oidc-client-secret" env:"BOOKS_OIDC_CLIENT_SECRET" help:"OIDC OAuth client secret (optional for public PKCE clients)."`
+	OIDCDisplayName    string   `name:"oidc-display-name" env:"BOOKS_OIDC_DISPLAY_NAME" help:"Sign-in button label (e.g. Google, Microsoft, Okta)."`
+	OIDCAllowedDomains []string `name:"oidc-allowed-domains" env:"BOOKS_OIDC_ALLOWED_DOMAINS" sep:"," help:"Optional email domains allowed to auto-provision accounts via OIDC."`
+	OIDCDefaultRole    string   `name:"oidc-default-role" env:"BOOKS_OIDC_DEFAULT_ROLE" default:"read_only" enum:"owner,accountant,bookkeeper,read_only" help:"Role assigned to domain-JIT OIDC users."`
+
+	// SCIM 2.0 Provisioning (/scim/v2/*)
+	SCIMToken string `name:"scim-token" env:"BOOKS_SCIM_TOKEN" help:"Bearer secret enabling RFC 7643/7644 SCIM 2.0 user and group provisioning under /scim/v2."`
+
+	// Trusted Reverse-Proxy Header Authentication
+	TrustedProxyCIDRs             []string `name:"trusted-proxy-cidrs" env:"BOOKS_TRUSTED_PROXY_CIDRS" sep:"," help:"Explicit proxy peer IPs/CIDRs trusted to supply identity headers (e.g. 127.0.0.1/32,10.0.0.0/8)."`
+	TrustedProxyEmailHeader       string   `name:"trusted-proxy-email-header" env:"BOOKS_TRUSTED_PROXY_EMAIL_HEADER" default:"Remote-Email" help:"Header carrying verified user email from a trusted reverse proxy."`
+	TrustedProxyNameHeader        string   `name:"trusted-proxy-name-header" env:"BOOKS_TRUSTED_PROXY_NAME_HEADER" default:"Remote-Name" help:"Header carrying display name from a trusted reverse proxy."`
+	TrustedProxyAutoProvisionRole string   `name:"trusted-proxy-auto-provision-role" env:"BOOKS_TRUSTED_PROXY_AUTO_PROVISION_ROLE" default:"" enum:",owner,accountant,bookkeeper,read_only" help:"Optional role to auto-provision unknown users authenticated by a trusted proxy."`
 }
 
 // Run executes `books serve`.
@@ -369,6 +389,18 @@ func (c *ServeCmd) Run(g *Globals) error {
 	}
 	if c.AllowLocalOwner && len(c.CORSOrigins) > 0 {
 		return errfmt.New(errfmt.ExitUsage, "invalid_flags", "--allow-local-owner and --cors-origin cannot be combined", "Remove --allow-local-owner and sign in with a token to use a web UI hosted elsewhere, or unset --cors-origin and BOOKS_CORS_ORIGINS.", nil)
+	}
+	if (strings.TrimSpace(c.OIDCIssuer) != "") != (strings.TrimSpace(c.OIDCClientID) != "") {
+		return errfmt.New(errfmt.ExitUsage, "invalid_oidc_config", "both --oidc-issuer and --oidc-client-id are required to enable OIDC SSO", "", nil)
+	}
+	proxyCfg := auth.TrustedProxyConfig{
+		CIDRs:             c.TrustedProxyCIDRs,
+		EmailHeader:       c.TrustedProxyEmailHeader,
+		NameHeader:        c.TrustedProxyNameHeader,
+		AutoProvisionRole: domain.Role(c.TrustedProxyAutoProvisionRole),
+	}
+	if _, err := auth.ParseTrustedProxy(proxyCfg); err != nil {
+		return errfmt.New(errfmt.ExitConfig, "invalid_trusted_proxy", err.Error(), "Pass valid IPs or CIDRs such as 127.0.0.1/32,10.0.0.0/8.", err)
 	}
 	if c.UIDir != "" {
 		info, statErr := os.Stat(c.UIDir)
@@ -392,6 +424,16 @@ func (c *ServeCmd) Run(g *Globals) error {
 	}
 	defer cleanup()
 
+	bootstrapCode := strings.TrimSpace(c.BootstrapCode)
+	if !c.AllowLocalOwner {
+		if hasUsers, uErr := svc.Users().HasAnyUsers(ctx); uErr == nil && !hasUsers {
+			if bootstrapCode == "" {
+				bootstrapCode = generateBootstrapCode()
+			}
+			_, _ = fmt.Fprintf(g.Err, "\nFirst-run owner setup code: %s\nOpen /setup in your browser to create the first owner account (or run `books user create`).\n\n", bootstrapCode)
+		}
+	}
+
 	if c.EnableScheduler {
 		sched := jobs.NewScheduler(svc, c.SyncInterval, g.Err)
 		go sched.Start(ctx)
@@ -405,6 +447,19 @@ func (c *ServeCmd) Run(g *Globals) error {
 		NoUI:            c.NoUI,
 		UICSS:           c.UICSS,
 		CORSOrigins:     c.CORSOrigins,
+		PublicURL:       c.PublicURL,
+		BootstrapCode:   bootstrapCode,
+		OIDC: auth.OIDCConfig{
+			Issuer:         c.OIDCIssuer,
+			ClientID:       c.OIDCClientID,
+			ClientSecret:   c.OIDCClientSecret,
+			DisplayName:    c.OIDCDisplayName,
+			PublicURL:      c.PublicURL,
+			AllowedDomains: c.OIDCAllowedDomains,
+			DefaultRole:    domain.Role(c.OIDCDefaultRole),
+		},
+		SCIMToken:    c.SCIMToken,
+		TrustedProxy: proxyCfg,
 	})
 	httpSrv := &http.Server{
 		Addr:              c.Bind,
@@ -445,4 +500,21 @@ func (c *ServeCmd) Run(g *Globals) error {
 		}
 		return nil
 	}
+}
+
+func generateBootstrapCode() string {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	raw := make([]byte, 8)
+	if _, err := rand.Read(raw); err != nil {
+		return "OBK-SETUP-0000-0000"
+	}
+	var b strings.Builder
+	b.WriteString("OBK-SETUP-")
+	for i, v := range raw {
+		if i == 4 {
+			b.WriteByte('-')
+		}
+		b.WriteByte(alphabet[int(v)%len(alphabet)])
+	}
+	return b.String()
 }

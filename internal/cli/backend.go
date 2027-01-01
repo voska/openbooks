@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/voska/openbooks/internal/auth"
 	"github.com/voska/openbooks/internal/client"
 	"github.com/voska/openbooks/internal/config"
 	"github.com/voska/openbooks/internal/domain"
+	"github.com/voska/openbooks/internal/errfmt"
 	"github.com/voska/openbooks/internal/export"
 	"github.com/voska/openbooks/internal/ledger"
 )
@@ -61,6 +63,13 @@ type Backend interface {
 	IssueToken(ctx context.Context, in auth.IssueTokenInput) (auth.IssuedToken, error)
 	ListTokens(ctx context.Context) ([]auth.TokenRecord, error)
 	RevokeToken(ctx context.Context, id string) error
+
+	ListUsers(ctx context.Context) ([]auth.User, error)
+	CreateUser(ctx context.Context, in auth.CreateUserInput) (auth.User, error)
+	InviteUser(ctx context.Context, in auth.InviteUserInput) (client.IssuedInviteResult, error)
+	ReinviteUser(ctx context.Context, idOrEmail string) (client.IssuedInviteResult, error)
+	UpdateUser(ctx context.Context, idOrEmail string, in auth.UpdateUserInput) (auth.User, error)
+	RevokeUserSessions(ctx context.Context, idOrEmail string) error
 
 	UploadAttachment(ctx context.Context, entitySlug, filename, mimeType, extractedText string, r io.Reader) (ledger.Attachment, error)
 	ListAttachments(ctx context.Context, entitySlug string, unlinkedOnly bool) ([]ledger.Attachment, error)
@@ -272,6 +281,50 @@ func (b *localBackend) ListTokens(ctx context.Context) ([]auth.TokenRecord, erro
 
 func (b *localBackend) RevokeToken(ctx context.Context, id string) error {
 	return b.svc.Tokens().Revoke(ctx, b.actor, id)
+}
+
+func (b *localBackend) ListUsers(ctx context.Context) ([]auth.User, error) {
+	return b.svc.Users().ListUsers(ctx, b.actor)
+}
+
+func (b *localBackend) CreateUser(ctx context.Context, in auth.CreateUserInput) (auth.User, error) {
+	return b.svc.Users().CreateUser(ctx, b.actor, in)
+}
+
+func (b *localBackend) InviteUser(ctx context.Context, in auth.InviteUserInput) (client.IssuedInviteResult, error) {
+	inv, err := b.svc.Users().InviteUser(ctx, b.actor, in)
+	if err != nil {
+		return client.IssuedInviteResult{}, err
+	}
+	return client.IssuedInviteResult{IssuedInvite: inv, InviteURL: inv.InvitePath}, nil
+}
+
+func (b *localBackend) ReinviteUser(ctx context.Context, idOrEmail string) (client.IssuedInviteResult, error) {
+	u, err := b.svc.Users().GetUserByIDOrEmail(ctx, idOrEmail)
+	if err != nil {
+		return client.IssuedInviteResult{}, err
+	}
+	inv, err := b.svc.Users().ReinviteUser(ctx, b.actor, u.ID, auth.DefaultInviteTTL)
+	if err != nil {
+		return client.IssuedInviteResult{}, err
+	}
+	return client.IssuedInviteResult{IssuedInvite: inv, InviteURL: inv.InvitePath}, nil
+}
+
+func (b *localBackend) UpdateUser(ctx context.Context, idOrEmail string, in auth.UpdateUserInput) (auth.User, error) {
+	u, err := b.svc.Users().GetUserByIDOrEmail(ctx, idOrEmail)
+	if err != nil {
+		return auth.User{}, err
+	}
+	return b.svc.Users().UpdateUser(ctx, b.actor, u.ID, in)
+}
+
+func (b *localBackend) RevokeUserSessions(ctx context.Context, idOrEmail string) error {
+	u, err := b.svc.Users().GetUserByIDOrEmail(ctx, idOrEmail)
+	if err != nil {
+		return err
+	}
+	return b.svc.Users().RevokeAllUserSessions(ctx, b.actor, u.ID)
 }
 
 func (b *localBackend) UploadAttachment(ctx context.Context, entitySlug, filename, mimeType, extractedText string, r io.Reader) (ledger.Attachment, error) {
@@ -585,6 +638,58 @@ func (b *remoteBackend) ListTokens(ctx context.Context) ([]auth.TokenRecord, err
 
 func (b *remoteBackend) RevokeToken(ctx context.Context, id string) error {
 	return b.cl.RevokeToken(ctx, id)
+}
+
+func (b *remoteBackend) resolveRemoteUserID(ctx context.Context, idOrEmail string) (string, error) {
+	if !strings.Contains(idOrEmail, "@") {
+		return idOrEmail, nil
+	}
+	users, err := b.cl.ListUsers(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, u := range users {
+		if strings.EqualFold(u.Email, strings.TrimSpace(idOrEmail)) {
+			return u.ID, nil
+		}
+	}
+	return "", errfmt.New(errfmt.ExitNotFound, "user_not_found", fmt.Sprintf("user %q not found", idOrEmail), "", nil)
+}
+
+func (b *remoteBackend) ListUsers(ctx context.Context) ([]auth.User, error) {
+	return b.cl.ListUsers(ctx)
+}
+
+func (b *remoteBackend) CreateUser(ctx context.Context, in auth.CreateUserInput) (auth.User, error) {
+	return b.cl.CreateUser(ctx, in)
+}
+
+func (b *remoteBackend) InviteUser(ctx context.Context, in auth.InviteUserInput) (client.IssuedInviteResult, error) {
+	return b.cl.InviteUser(ctx, in)
+}
+
+func (b *remoteBackend) ReinviteUser(ctx context.Context, idOrEmail string) (client.IssuedInviteResult, error) {
+	id, err := b.resolveRemoteUserID(ctx, idOrEmail)
+	if err != nil {
+		return client.IssuedInviteResult{}, err
+	}
+	return b.cl.ReinviteUser(ctx, id)
+}
+
+func (b *remoteBackend) UpdateUser(ctx context.Context, idOrEmail string, in auth.UpdateUserInput) (auth.User, error) {
+	id, err := b.resolveRemoteUserID(ctx, idOrEmail)
+	if err != nil {
+		return auth.User{}, err
+	}
+	return b.cl.UpdateUser(ctx, id, in)
+}
+
+func (b *remoteBackend) RevokeUserSessions(ctx context.Context, idOrEmail string) error {
+	id, err := b.resolveRemoteUserID(ctx, idOrEmail)
+	if err != nil {
+		return err
+	}
+	return b.cl.RevokeUserSessions(ctx, id)
 }
 
 func (b *remoteBackend) UploadAttachment(ctx context.Context, entitySlug, filename, mimeType, extractedText string, r io.Reader) (ledger.Attachment, error) {

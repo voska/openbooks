@@ -234,6 +234,9 @@ func ValidPack(p PackName) bool {
 type Actor struct {
 	ID          string      `json:"id"`
 	Label       string      `json:"label"`
+	Email       string      `json:"email,omitempty"`
+	DisplayName string      `json:"display_name,omitempty"`
+	AuthMethod  string      `json:"auth_method,omitempty"`
 	Role        domain.Role `json:"role"`
 	Pack        PackName    `json:"pack"`
 	EntityScope []string    `json:"entity_scope,omitempty"` // Empty means all entities.

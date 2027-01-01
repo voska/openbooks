@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { NavLink, useNavigate, useParams } from 'react-router-dom';
+import { NavLink, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { AccountPicker } from '../components/AccountPicker';
+import { CompanyScopePicker } from '../components/CompanyScopePicker';
 import { CopyButton } from '../components/CopyButton';
 import { Drawer } from '../components/Drawer';
 import {
   IconBank,
   IconCompany,
+  IconContacts,
   IconDimensions,
   IconKey,
   IconPlus,
@@ -13,6 +15,7 @@ import {
   IconSync,
 } from '../components/Icons';
 import { buildEntityTree } from '../components/Shell';
+import { formatCompanyScope } from '../lib/access';
 import { ApiError, api } from '../lib/api';
 import { useApp, usePageHeader } from '../lib/appContext';
 import { addOneDayISO, formatDateCompact, formatTaxForm, formatTimeHHMM, todayISO } from '../lib/dates';
@@ -25,8 +28,9 @@ import type {
   Source,
   TokenRecord,
 } from '../lib/types';
+import { PeopleAccessSection } from './PeopleAccessSection';
 
-type SettingsSection = 'sources' | 'rules' | 'dimensions' | 'companies' | 'tokens';
+type SettingsSection = 'people' | 'sources' | 'rules' | 'dimensions' | 'companies' | 'tokens';
 
 interface DrawerFormProps {
   id: string;
@@ -74,16 +78,16 @@ function DrawerForm({ id, onSubmit, errorFallback, duplicateError, values, child
   );
 }
 
-export function tokenExpiry(day: string): string | undefined {
+export function tokenExpiry(day: string, label = 'expiry date'): string | undefined {
   if (!day) return undefined;
 
   // A date-time without an offset uses the browser zone, including DST changes.
   const midnight = Date.parse(`${addOneDayISO(day)}T00:00:00`);
   if (day.length !== 10 || !Number.isFinite(midnight)) {
-    throw new ApiError(400, 'Check the year in the expiry date.');
+    throw new ApiError(400, `Check the year in the ${label}.`);
   }
   if (day < todayISO()) {
-    throw new ApiError(400, 'Choose today or a later date, or leave the expiry date blank.');
+    throw new ApiError(400, `Choose today or a later date, or leave the ${label} blank.`);
   }
   // The server accepts the cutoff itself and compares at nanosecond precision.
   return new Date(midnight - 1).toISOString().replace('.999Z', '.999999999Z');
@@ -106,15 +110,20 @@ export function SettingsPage() {
     section?: string;
   }>();
   const navigate = useNavigate();
-  const { entities, refreshEntities, can } = useApp();
+  const { entities, refreshEntities, can, localOwnerMode } = useApp();
+  const canManageAccess = can('token:manage');
 
   const section: SettingsSection =
+    rawSection === 'people' ||
     rawSection === 'rules' ||
     rawSection === 'dimensions' ||
     rawSection === 'companies' ||
     rawSection === 'tokens'
       ? rawSection
       : 'sources';
+
+  const [invitingPerson, setInvitingPerson] = useState(false);
+  const [inviteBannerOpen, setInviteBannerOpen] = useState(false);
 
   const [sources, setSources] = useState<Source[]>([]);
   const [rules, setRules] = useState<CategorizationRule[]>([]);
@@ -150,6 +159,10 @@ export function SettingsPage() {
   const [tokLabel, setTokLabel] = useState('');
   const [tokRole, setTokRole] = useState(settingsOptions.defaultToken.role);
   const [tokPack, setTokPack] = useState(settingsOptions.defaultToken.pack);
+  const [tokScopeMode, setTokScopeMode] = useState<'all' | 'selected'>('all');
+  const [tokScopeSlugs, setTokScopeSlugs] = useState<string[]>(() =>
+    entitySlug ? [entitySlug] : [],
+  );
   const [packs, setPacks] = useState([settingsOptions.defaultToken.pack]);
   const [newlyIssued, setNewlyIssued] = useState<IssuedToken | null>(null);
 
@@ -160,6 +173,18 @@ export function SettingsPage() {
   const [valNameBySlug, setValNameBySlug] = useState<Record<string, string>>({});
 
   const settingsHeaderCTA = useMemo(() => {
+    if (section === 'people' && canManageAccess && !localOwnerMode) {
+      return (
+        <button
+          type="button"
+          className={`btn ${inviteBannerOpen ? '' : 'btn-primary'}`}
+          onClick={() => setInvitingPerson(true)}
+        >
+          <IconPlus size={15} />
+          <span>Invite person</span>
+        </button>
+      );
+    }
     if (section === 'sources' && can('source:manage')) {
       return (
         <button type="button" className="btn btn-primary" onClick={() => setAddingSource(true)}>
@@ -192,20 +217,27 @@ export function SettingsPage() {
         </button>
       );
     }
-    if (section === 'tokens' && can('token:manage')) {
+    if (section === 'tokens' && canManageAccess) {
       return (
         <button type="button" className="btn btn-primary" onClick={() => setAddingToken(true)}>
           <IconPlus size={15} />
-          <span>Issue token</span>
+          <span>Issue key</span>
         </button>
       );
     }
     return null;
-  }, [section, can]);
+  }, [section, can, canManageAccess, localOwnerMode, inviteBannerOpen]);
   usePageHeader(settingsHeaderCTA, '', { hideDefaultCTA: true });
 
   const load = useCallback(async () => {
-    if (!entitySlug) return;
+    if (!entitySlug || section === 'people') {
+      setLoading(false);
+      return;
+    }
+    if (section === 'tokens' && !canManageAccess) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -309,14 +341,22 @@ export function SettingsPage() {
     setTokExpiry('');
     setTokRole(settingsOptions.defaultToken.role);
     setTokPack(settingsOptions.defaultToken.pack);
+    setTokScopeMode('all');
+    setTokScopeSlugs(entitySlug ? [entitySlug] : []);
   };
 
   const handleIssueToken = async () => {
     if (!tokLabel.trim()) return;
+    const isOwnerRole = tokRole === 'owner';
+    if (!isOwnerRole && tokScopeMode === 'selected' && tokScopeSlugs.length === 0) {
+      throw new ApiError(400, 'Choose at least one company.');
+    }
     const issued = await api.createToken({
       label: tokLabel.trim(),
       role: tokRole,
       pack: tokPack,
+      entity_scope_mode: isOwnerRole ? 'all' : tokScopeMode,
+      entity_scope: isOwnerRole || tokScopeMode === 'all' ? [] : tokScopeSlugs,
       expires_at: tokenExpiry(tokExpiry),
     });
     setNewlyIssued(issued);
@@ -374,19 +414,28 @@ export function SettingsPage() {
   const entityTree = useMemo(() => buildEntityTree(entities), [entities]);
   const base = `/e/${encodeURIComponent(entitySlug)}/settings`;
 
+  if (!canManageAccess && (section === 'people' || section === 'tokens')) {
+    return <Navigate to={`${base}/sources`} replace />;
+  }
+
+  const navItems: Array<{ key: SettingsSection; label: string; icon: ReactNode }> = [
+    ...(canManageAccess
+      ? [{ key: 'people' as const, label: 'People & access', icon: <IconContacts size={16} /> }]
+      : []),
+    { key: 'sources', label: 'Bank sources', icon: <IconBank size={16} /> },
+    { key: 'rules', label: 'Rules', icon: <IconRules size={16} /> },
+    { key: 'dimensions', label: 'Dimensions', icon: <IconDimensions size={16} /> },
+    { key: 'companies', label: 'Companies', icon: <IconCompany size={16} /> },
+    ...(canManageAccess
+      ? [{ key: 'tokens' as const, label: 'API keys', icon: <IconKey size={16} /> }]
+      : []),
+  ];
+
   return (
     <div className="wrap-home">
       <div className="settings-layout">
         <nav className="settings-subnav" aria-label="Settings sections">
-          {(
-            [
-              { key: 'sources', label: 'Bank sources', icon: <IconBank size={16} /> },
-              { key: 'rules', label: 'Rules', icon: <IconRules size={16} /> },
-              { key: 'dimensions', label: 'Dimensions', icon: <IconDimensions size={16} /> },
-              { key: 'companies', label: 'Companies', icon: <IconCompany size={16} /> },
-              { key: 'tokens', label: 'API keys', icon: <IconKey size={16} /> },
-            ] as const
-          ).map((s) => (
+          {navItems.map((s) => (
             <NavLink
               key={s.key}
               to={`${base}/${s.key}`}
@@ -399,7 +448,18 @@ export function SettingsPage() {
         </nav>
 
         <div className="settings-content">
-          {error && (
+          {section === 'people' && canManageAccess && (
+            <PeopleAccessSection
+              entitySlug={entitySlug}
+              inviteOpen={invitingPerson}
+              onOpenInvite={() => setInvitingPerson(true)}
+              onCloseInvite={() => setInvitingPerson(false)}
+              onBannerChange={setInviteBannerOpen}
+              parseExpiry={(day) => tokenExpiry(day, 'access end date')}
+            />
+          )}
+
+          {section !== 'people' && error && (
             <div className="notice notice-danger" style={{ marginBottom: '16px' }} role="alert">
               <span>{error}</span>
               <button type="button" className="btn btn-sm" onClick={() => void load()}>
@@ -407,7 +467,7 @@ export function SettingsPage() {
               </button>
             </div>
           )}
-          {notice && (
+          {section !== 'people' && notice && (
             <div className="notice notice-positive" style={{ marginBottom: '16px' }}>
               <span>{notice}</span>
               <button type="button" className="btn-link t-meta" onClick={() => setNotice(null)}>
@@ -678,7 +738,9 @@ export function SettingsPage() {
             <section aria-label="API keys">
               <div style={{ marginBottom: '14px' }}>
                 <h2 className="t-card">API keys</h2>
-                <div className="t-meta muted">Scoped bearer tokens for CLI, AI agents, and CPAs.</div>
+                <div className="t-meta muted">
+                  For scripts, the CLI and AI agents. To give a person access, use People &amp; access.
+                </div>
               </div>
 
               {newlyIssued && (
@@ -718,7 +780,14 @@ export function SettingsPage() {
                       ) : (
                         tokens.map((t) => (
                           <tr key={t.id}>
-                            <td style={{ fontWeight: 500 }}>{t.label}</td>
+                            <td>
+                              <div style={{ fontWeight: 500 }}>{t.label}</div>
+                              {t.entity_scope && t.entity_scope.length > 0 && (
+                                <div className="t-meta muted">
+                                  {formatCompanyScope(t.role, t.entity_scope, entities)}
+                                </div>
+                              )}
+                            </td>
                             <td><TokenStatus token={t} /></td>
                             <td style={{ whiteSpace: 'nowrap' }}>
                               {t.expires_at
@@ -883,11 +952,23 @@ export function SettingsPage() {
         footer={
           <>
             <button type="button" className="btn" onClick={closeTokenDrawer}>Cancel</button>
-            <button type="submit" form="obk-tok-form" className="btn btn-primary">Issue key</button>
+            <button
+              type="submit"
+              form="obk-tok-form"
+              className="btn btn-primary"
+              disabled={tokRole !== 'owner' && tokScopeMode === 'selected' && tokScopeSlugs.length === 0}
+            >
+              Issue key
+            </button>
           </>
         }
       >
-        <DrawerForm id="obk-tok-form" onSubmit={handleIssueToken} errorFallback="Could not issue key" values={[tokLabel, tokRole, tokPack, tokExpiry]}>
+        <DrawerForm
+          id="obk-tok-form"
+          onSubmit={handleIssueToken}
+          errorFallback="Could not issue key"
+          values={[tokLabel, tokRole, tokPack, tokExpiry, tokScopeMode, tokScopeSlugs.join(',')]}
+        >
           <div className="field">
             <label className="field-label">Label</label>
             <input className="input" required placeholder="claude-bookkeeper" value={tokLabel} onChange={(e) => setTokLabel(e.target.value)} />
@@ -908,6 +989,19 @@ export function SettingsPage() {
               ))}
             </select>
           </div>
+          <CompanyScopePicker
+            entities={entities}
+            mode={tokScopeMode}
+            selectedSlugs={tokScopeSlugs}
+            onChange={(mode, slugs) => {
+              setTokScopeMode(mode);
+              setTokScopeSlugs(slugs);
+            }}
+            lockedAll={tokRole === 'owner'}
+            lockedHint="Owner keys have access to all companies."
+            showSlugs
+            idPrefix="issue-token"
+          />
           <div className="field">
             <label htmlFor="obk-tok-expiry" className="field-label">Expiry date (optional)</label>
             <input

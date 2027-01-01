@@ -91,20 +91,22 @@ export function JournalPage() {
   const [posting, setPosting] = useState(false);
   const [composerError, setComposerError] = useState<string | null>(null);
 
+  const adjustingOnly = canPostAdjusting && !canPost;
+
   const openComposer = useCallback(() => {
     setComposerOpen(true);
     setIdemKey(makeIdemKey());
     setEntryDate(todayISO());
     setDescription('');
     setReference('');
-    setIsAdjusting(false);
+    setIsAdjusting(adjustingOnly);
     setLines([
       { key: '1', account_code: '', debit: '', credit: '', currency: funcCurrency, fx_rate: '', memo: '' },
       { key: '2', account_code: '', debit: '', credit: '', currency: funcCurrency, fx_rate: '', memo: '' },
     ]);
     setPreview(null);
     setComposerError(null);
-  }, [funcCurrency]);
+  }, [funcCurrency, adjustingOnly]);
 
   const headerBtn = useMemo(
     () =>
@@ -197,11 +199,11 @@ export function JournalPage() {
       entry_date: entryDate,
       description: description.trim() || 'Draft journal entry',
       reference: reference.trim() || undefined,
-      is_adjusting: isAdjusting || undefined,
+      is_adjusting: adjustingOnly || isAdjusting || undefined,
       idempotency_key: idemKey,
       lines: builtLines,
     };
-  }, [composerOpen, lines, entryDate, description, reference, isAdjusting, idemKey, funcCurrency]);
+  }, [composerOpen, lines, entryDate, description, reference, adjustingOnly, isAdjusting, idemKey, funcCurrency]);
 
   useEffect(() => {
     if (!composerPayload || !entitySlug) {
@@ -750,17 +752,7 @@ export function JournalPage() {
               <button type="button" className="btn" onClick={() => setComposerOpen(false)}>
                 Cancel
               </button>
-              {canPropose && !canPost && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={!canSubmitPost}
-                  onClick={() => void handleSubmitEntry('propose')}
-                >
-                  {posting ? 'Submitting…' : 'Propose entry'}
-                </button>
-              )}
-              {canPost && (
+              {canPost ? (
                 <button
                   type="button"
                   className="btn btn-primary"
@@ -769,7 +761,25 @@ export function JournalPage() {
                 >
                   {posting ? 'Posting…' : 'Post entry'}
                 </button>
-              )}
+              ) : canPostAdjusting ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!canSubmitPost}
+                  onClick={() => void handleSubmitEntry('post')}
+                >
+                  {posting ? 'Posting…' : 'Post adjusting entry'}
+                </button>
+              ) : canPropose ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!canSubmitPost}
+                  onClick={() => void handleSubmitEntry('propose')}
+                >
+                  {posting ? 'Submitting…' : 'Propose entry'}
+                </button>
+              ) : null}
             </div>
           </>
         }
@@ -805,14 +815,22 @@ export function JournalPage() {
         </div>
 
         {canPostAdjusting && (
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={isAdjusting}
-              onChange={(e) => setIsAdjusting(e.target.checked)}
-            />
-            <span className="t-meta">Adjusting entry (AJE)</span>
-          </label>
+          <div className="field">
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: adjustingOnly ? 'default' : 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={adjustingOnly || isAdjusting}
+                disabled={adjustingOnly}
+                onChange={(e) => setIsAdjusting(e.target.checked)}
+              />
+              <span className="t-meta">Adjusting entry (AJE)</span>
+            </label>
+            {adjustingOnly && (
+              <span className="t-meta muted" style={{ paddingLeft: '24px' }}>
+                Your access lets you post adjusting entries.
+              </span>
+            )}
+          </div>
         )}
 
         <div className="inset" style={{ padding: 0, overflow: 'visible' }}>

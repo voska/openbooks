@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { accessSummary } from '../lib/access';
 import { setLastEntitySlug, useApp, type ThemePref } from '../lib/appContext';
 import { formatTaxForm } from '../lib/dates';
 import { formatCount } from '../lib/money';
@@ -370,9 +371,22 @@ export function Shell() {
   const unknownEntity = entities.length > 0 && !currentEntity;
   const pageTitle = unknownEntity ? 'Company not found' : pageTitleForPath(location.pathname);
 
-  const actorLabel = localOwnerMode
+  const actorName = localOwnerMode
     ? 'Local owner'
-    : `${actor?.label || actor?.id} · ${actor?.role}`;
+    : actor?.display_name || actor?.label || actor?.id || 'Signed in';
+
+  const actorAccessLine = useMemo(() => {
+    if (!actor || localOwnerMode) return '';
+    return accessSummary({
+      role: actor.role,
+      pack: actor.pack,
+      entityScope: actor.entity_scope,
+      entities,
+      includeExpiry: false,
+    });
+  }, [actor, localOwnerMode, entities]);
+
+  const canSignOut = !localOwnerMode && actor?.auth_method !== 'proxy';
 
   const themeOptions: Array<{ value: ThemePref; label: string }> = [
     { value: 'system', label: 'System' },
@@ -465,7 +479,7 @@ export function Shell() {
           {!unknownEntity && (
             <>
               <Link
-                to={`${base}/settings/sources`}
+                to={`${base}/settings`}
                 className={`rail-item ${location.pathname.startsWith(`${base}/settings`) ? 'rail-item-active' : ''}`}
                 aria-current={location.pathname.startsWith(`${base}/settings`) ? 'page' : undefined}
               >
@@ -496,7 +510,7 @@ export function Shell() {
           )}
 
           <div className="rail-actor-row" ref={actorRef}>
-            <span className="truncate">{actorLabel}</span>
+            <span className="truncate">{actorName}</span>
             <button
               type="button"
               className="rail-actor-btn"
@@ -509,6 +523,24 @@ export function Shell() {
 
             {actorMenuOpen && (
               <div className="popover popover-actor" role="menu">
+                {!localOwnerMode && actor && (
+                  <>
+                    <div style={{ padding: '6px 10px 8px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                      <span className="truncate" style={{ fontWeight: 500, color: 'var(--ink)' }}>
+                        {actor.display_name || actor.label || actor.id}
+                      </span>
+                      {actor.email && (
+                        <span className="t-meta muted truncate">{actor.email}</span>
+                      )}
+                      {actorAccessLine && (
+                        <span className="t-meta muted" style={{ whiteSpace: 'normal', marginTop: '2px' }}>
+                          {actorAccessLine}
+                        </span>
+                      )}
+                    </div>
+                    <div className="popover-divider" />
+                  </>
+                )}
                 <div className="t-meta" style={{ padding: '4px 10px 4px' }}>
                   Theme
                 </div>
@@ -528,16 +560,16 @@ export function Shell() {
                     {theme === opt.value && <IconCheck size={15} className="text-accent" />}
                   </button>
                 ))}
-                {!localOwnerMode && (
+                {canSignOut && (
                   <>
                     <div className="popover-divider" />
                     <button
                       type="button"
                       role="menuitem"
-                      className="popover-item text-danger"
+                      className="popover-item"
                       onClick={() => {
                         setActorMenuOpen(false);
-                        signOut();
+                        void signOut();
                       }}
                     >
                       Sign out
@@ -743,7 +775,7 @@ export function Shell() {
                   icon: <IconAccounting size={18} />,
                 },
                 {
-                  to: `${base}/settings/sources`,
+                  to: `${base}/settings`,
                   label: 'Settings',
                   icon: <IconSettings size={18} />,
                 },
@@ -831,7 +863,18 @@ export function Shell() {
             </div>
           </div>
 
-          {!localOwnerMode && (
+          {!localOwnerMode && actor && (
+            <div>
+              <div className="t-meta" style={{ marginBottom: '4px' }}>
+                Signed in
+              </div>
+              <div style={{ fontWeight: 500 }}>{actor.display_name || actor.label || actor.id}</div>
+              {actor.email && <div className="t-meta muted">{actor.email}</div>}
+              {actorAccessLine && <div className="t-meta muted">{actorAccessLine}</div>}
+            </div>
+          )}
+
+          {canSignOut && (
             <div>
               <div className="popover-divider" />
               <button
@@ -840,10 +883,10 @@ export function Shell() {
                 style={{ width: '100%', background: 'transparent' }}
                 onClick={() => {
                   setMobileMoreOpen(false);
-                  signOut();
+                  void signOut();
                 }}
               >
-                <span className="text-danger">Sign out</span>
+                <span>Sign out</span>
               </button>
             </div>
           )}

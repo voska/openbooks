@@ -2302,6 +2302,237 @@
       ]
     },
     {
+      "name": "user",
+      "help": "Manage human user accounts, one-time invite links, and browser sessions.",
+      "subcommands": [
+        {
+          "name": "list",
+          "help": "List human user accounts.",
+          "dry_run": true
+        },
+        {
+          "name": "create",
+          "help": "Create an active user directly (for headless setup or automation).",
+          "flags": [
+            {
+              "name": "--email",
+              "required": true,
+              "help": "User email address."
+            },
+            {
+              "name": "--name",
+              "help": "Display name."
+            },
+            {
+              "name": "--password",
+              "help": "Initial password (12+ characters; omit for SSO/proxy-only accounts)."
+            },
+            {
+              "name": "--role",
+              "required": true,
+              "enum": [
+                "owner",
+                "accountant",
+                "bookkeeper",
+                "read_only"
+              ],
+              "help": "RBAC role."
+            },
+            {
+              "name": "--pack",
+              "enum": [
+                "all",
+                "tax-preparation",
+                "bank-sync",
+                "ar-automation",
+                "reporting-only",
+                "receipt-intake"
+              ],
+              "default": "all",
+              "help": "Capability pack."
+            },
+            {
+              "name": "--entities",
+              "help": "Optional entity slug allowlist (empty = all companies)."
+            },
+            {
+              "name": "--expires-at",
+              "help": "Optional RFC3339 UTC access expiry timestamp."
+            }
+          ]
+        },
+        {
+          "name": "invite",
+          "help": "Invite a person and print a one-time invite link.",
+          "flags": [
+            {
+              "name": "--email",
+              "required": true,
+              "help": "Email address to invite."
+            },
+            {
+              "name": "--name",
+              "help": "Optional display name."
+            },
+            {
+              "name": "--role",
+              "required": true,
+              "enum": [
+                "owner",
+                "accountant",
+                "bookkeeper",
+                "read_only"
+              ],
+              "help": "RBAC role."
+            },
+            {
+              "name": "--pack",
+              "enum": [
+                "all",
+                "tax-preparation",
+                "bank-sync",
+                "ar-automation",
+                "reporting-only",
+                "receipt-intake"
+              ],
+              "default": "all",
+              "help": "Capability pack."
+            },
+            {
+              "name": "--entities",
+              "help": "Optional entity slug allowlist (empty = all companies)."
+            },
+            {
+              "name": "--expires-at",
+              "help": "Optional RFC3339 UTC access expiry timestamp."
+            },
+            {
+              "name": "--public-url",
+              "env": [
+                "BOOKS_PUBLIC_URL"
+              ],
+              "help": "Optional public server URL to format a full copyable invite link."
+            },
+            {
+              "name": "--invite-ttl",
+              "default": "168h",
+              "help": "Invite link lifetime (default 7 days)."
+            }
+          ]
+        },
+        {
+          "name": "reinvite",
+          "help": "Issue a fresh one-time invite or password reset link.",
+          "flags": [
+            {
+              "name": "--public-url",
+              "env": [
+                "BOOKS_PUBLIC_URL"
+              ],
+              "help": "Optional public server URL to format a full copyable invite link."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "user",
+              "required": true,
+              "help": "User ULID or email address."
+            }
+          ]
+        },
+        {
+          "name": "update",
+          "help": "Update a user's display name, role, pack, company access, or expiry.",
+          "flags": [
+            {
+              "name": "--name",
+              "help": "New display name."
+            },
+            {
+              "name": "--role",
+              "enum": [
+                "",
+                "owner",
+                "accountant",
+                "bookkeeper",
+                "read_only"
+              ],
+              "help": "New RBAC role."
+            },
+            {
+              "name": "--pack",
+              "enum": [
+                "",
+                "all",
+                "tax-preparation",
+                "bank-sync",
+                "ar-automation",
+                "reporting-only",
+                "receipt-intake"
+              ],
+              "help": "New capability pack."
+            },
+            {
+              "name": "--entities",
+              "help": "Replace company slug allowlist."
+            },
+            {
+              "name": "--all-entities",
+              "help": "Clear company restriction so user can access all companies."
+            },
+            {
+              "name": "--expires-at",
+              "help": "New RFC3339 UTC access expiry timestamp."
+            },
+            {
+              "name": "--clear-expiry",
+              "help": "Remove access expiration date."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "user",
+              "required": true,
+              "help": "User ULID or email address."
+            }
+          ]
+        },
+        {
+          "name": "disable",
+          "help": "Disable a user and revoke all active browser sessions.",
+          "positionals": [
+            {
+              "name": "user",
+              "required": true,
+              "help": "User ULID or email address."
+            }
+          ]
+        },
+        {
+          "name": "enable",
+          "help": "Re-enable a disabled user.",
+          "positionals": [
+            {
+              "name": "user",
+              "required": true,
+              "help": "User ULID or email address."
+            }
+          ]
+        },
+        {
+          "name": "revoke-sessions",
+          "help": "Sign a user out of all active browser sessions.",
+          "positionals": [
+            {
+              "name": "user",
+              "required": true,
+              "help": "User ULID or email address."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "token",
       "help": "Issue, list, and revoke scoped RBAC API bearer tokens.",
       "subcommands": [
@@ -2397,8 +2628,22 @@
           "help": "Address and port to listen on."
         },
         {
+          "name": "--public-url",
+          "env": [
+            "BOOKS_PUBLIC_URL"
+          ],
+          "help": "External origin (e.g. https://books.example.com) used for OIDC callbacks and invite links."
+        },
+        {
           "name": "--allow-local-owner",
           "help": "Allow unauthenticated requests as local owner (localhost dev only)."
+        },
+        {
+          "name": "--bootstrap-code",
+          "env": [
+            "BOOKS_BOOTSTRAP_CODE"
+          ],
+          "help": "One-time setup code for creating the first owner account in the web UI (auto-generated if empty)."
         },
         {
           "name": "--enable-scheduler",
@@ -2439,6 +2684,99 @@
             "BOOKS_CORS_ORIGINS"
           ],
           "help": "Allowed CORS origins for externally hosted web UIs (comma-separated or repeatable)."
+        },
+        {
+          "name": "--oidc-issuer",
+          "env": [
+            "BOOKS_OIDC_ISSUER"
+          ],
+          "help": "OIDC issuer URL (e.g. https://accounts.google.com, Okta, Entra ID, Authentik)."
+        },
+        {
+          "name": "--oidc-client-id",
+          "env": [
+            "BOOKS_OIDC_CLIENT_ID"
+          ],
+          "help": "OIDC OAuth client ID."
+        },
+        {
+          "name": "--oidc-client-secret",
+          "env": [
+            "BOOKS_OIDC_CLIENT_SECRET"
+          ],
+          "help": "OIDC OAuth client secret (optional for public PKCE clients)."
+        },
+        {
+          "name": "--oidc-display-name",
+          "env": [
+            "BOOKS_OIDC_DISPLAY_NAME"
+          ],
+          "help": "Sign-in button label (e.g. Google, Microsoft, Okta)."
+        },
+        {
+          "name": "--oidc-allowed-domains",
+          "env": [
+            "BOOKS_OIDC_ALLOWED_DOMAINS"
+          ],
+          "help": "Optional email domains allowed to auto-provision accounts via OIDC."
+        },
+        {
+          "name": "--oidc-default-role",
+          "enum": [
+            "owner",
+            "accountant",
+            "bookkeeper",
+            "read_only"
+          ],
+          "env": [
+            "BOOKS_OIDC_DEFAULT_ROLE"
+          ],
+          "default": "read_only",
+          "help": "Role assigned to domain-JIT OIDC users."
+        },
+        {
+          "name": "--scim-token",
+          "env": [
+            "BOOKS_SCIM_TOKEN"
+          ],
+          "help": "Bearer secret enabling RFC 7643/7644 SCIM 2.0 user and group provisioning under /scim/v2."
+        },
+        {
+          "name": "--trusted-proxy-cidrs",
+          "env": [
+            "BOOKS_TRUSTED_PROXY_CIDRS"
+          ],
+          "help": "Explicit proxy peer IPs/CIDRs trusted to supply identity headers (e.g. 127.0.0.1/32,10.0.0.0/8)."
+        },
+        {
+          "name": "--trusted-proxy-email-header",
+          "env": [
+            "BOOKS_TRUSTED_PROXY_EMAIL_HEADER"
+          ],
+          "default": "Remote-Email",
+          "help": "Header carrying verified user email from a trusted reverse proxy."
+        },
+        {
+          "name": "--trusted-proxy-name-header",
+          "env": [
+            "BOOKS_TRUSTED_PROXY_NAME_HEADER"
+          ],
+          "default": "Remote-Name",
+          "help": "Header carrying display name from a trusted reverse proxy."
+        },
+        {
+          "name": "--trusted-proxy-auto-provision-role",
+          "enum": [
+            "",
+            "owner",
+            "accountant",
+            "bookkeeper",
+            "read_only"
+          ],
+          "env": [
+            "BOOKS_TRUSTED_PROXY_AUTO_PROVISION_ROLE"
+          ],
+          "help": "Optional role to auto-provision unknown users authenticated by a trusted proxy."
         }
       ]
     },

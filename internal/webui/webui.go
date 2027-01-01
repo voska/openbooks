@@ -61,12 +61,17 @@ func HandlerWithOptions(opts Options) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 
-		// Unknown /v1/* paths must return JSON 404, never the SPA shell.
-		if p == "/v1" || strings.HasPrefix(p, "/v1/") {
+		// Unknown /v1/* or /scim/* paths must return JSON 404, never the SPA shell.
+		if p == "/v1" || strings.HasPrefix(p, "/v1/") || p == "/scim" || strings.HasPrefix(p, "/scim/") {
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"type":"urn:openbooks:error:not_found","title":"Not Found","status":404,"detail":"API endpoint not found"}`))
 			return
+		}
+
+		// Never leak one-time invite URL tokens via Referer headers.
+		if strings.HasPrefix(p, "/invite/") {
+			w.Header().Set("Referrer-Policy", "no-referrer")
 		}
 
 		if opts.Disabled {

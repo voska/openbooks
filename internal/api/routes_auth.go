@@ -186,7 +186,9 @@ func (s *Server) registerCLILoginRoutes() {
 		setLoginHeaders(w.Header())
 		code := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("code")))
 		authInputHTML := `<label>Admin / Owner Bearer Token<input name="token" type="password" required placeholder="obk_live_..." autocomplete="off"></label>`
-		if s.opts.AllowLocalOwner {
+		if actor, status, _, _ := s.resolveRequestActor(r); status == http.StatusOK && actor.Authorize(auth.PermTokenManage, "") == nil {
+			authInputHTML = `<p class="hint">Signed in as <strong>` + html.EscapeString(actor.Label) + `</strong> — click Approve below to authorize this CLI.</p>`
+		} else if s.opts.AllowLocalOwner {
 			authInputHTML = `<p class="hint">Local owner mode is active — click Approve below to authorize this CLI.</p>`
 		}
 		_, _ = fmt.Fprintf(w, `<!doctype html>
@@ -225,10 +227,12 @@ button:hover{background:#1f2937}.hint{background:#f3f4f6;padding:.6rem .75rem;bo
 				return
 			}
 			actor = resolved
+		} else if resolved, status, _, _ := s.resolveRequestActor(r); status == http.StatusOK {
+			actor = resolved
 		} else if s.opts.AllowLocalOwner {
 			actor = auth.LocalOwnerActor("local-browser")
 		} else {
-			http.Error(w, "admin bearer token required", http.StatusUnauthorized)
+			http.Error(w, "admin sign-in or bearer token required", http.StatusUnauthorized)
 			return
 		}
 		if _, _, err := s.approveLoginSession(r.Context(), actor, code, domain.RoleOwner, auth.PackAll, nil); err != nil {

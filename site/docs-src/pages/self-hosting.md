@@ -1,6 +1,6 @@
 ---
 title: Self-hosting
-description: Deploy OpenBooks with Docker Compose (PostgreSQL 16 + RustFS) or Kubernetes Helm, configure TLS and the built-in scheduler, run clean backups, and upgrade safely.
+description: Deploy OpenBooks with Docker Compose (PostgreSQL 16 + RustFS) or Kubernetes Helm, configure OIDC SSO, SCIM 2.0, trusted proxies, TLS, backups, and safe upgrades.
 ---
 
 The same `books` binary serves local single-file SQLite folders and multi-user hosted PostgreSQL servers. Background sync jobs run inside `books serve` using a database lease table — no Redis or external worker queue is required.
@@ -17,6 +17,7 @@ cp .env.example .env
 #   POSTGRES_PASSWORD
 #   RUSTFS_ACCESS_KEY / RUSTFS_SECRET_KEY
 #   BOOKS_MASTER_KEY (generate with: openssl rand -base64 32)
+#   BOOKS_PUBLIC_URL (e.g. https://books.example.com)
 docker compose up -d
 ```
 
@@ -24,19 +25,52 @@ docker compose up -d
 `.env.example` ships an all-zero placeholder `BOOKS_MASTER_KEY` in valid base64 format. Always generate a fresh 32-byte key with `openssl rand -base64 32` before storing bank tokens or vendor TINs.
 :::
 
-On first boot, create the `openbooks-blobs` bucket in the RustFS console at `http://127.0.0.1:9001` so receipt and statement uploads succeed, then bootstrap your company and owner token:
+On first boot, create the `openbooks-blobs` bucket in the RustFS console at `http://127.0.0.1:9001` so receipt and statement uploads succeed.
 
-```bash Create your first entity and owner browser token
+When a fresh hosted server starts with zero users, `books serve` prints a one-time setup code to its log (`First-run owner setup code: OBK-SETUP-...`, or set `BOOKS_BOOTSTRAP_CODE` explicitly):
+
+1. Open `https://books.example.com/setup` in your browser.
+2. Enter the setup code, your name, email, and password to create the owner account.
+3. Add your first company right in the browser, then invite your CPA or bookkeeper from **Settings → People & access**.
+
+Prefer the CLI? You can also create users and companies directly:
+
+```bash Optional CLI bootstrap
+docker compose exec books books user create \
+  --email owner@northwind.example \
+  --name "Alex Owner" \
+  --role owner \
+  --password "replace-with-a-strong-passphrase"
+
 docker compose exec books books entity create northwind \
   --name "Northwind Advisory, LLC" \
   --type smllc
-
-docker compose exec books books token create \
-  --label owner \
-  --role owner
 ```
 
-Sign in at `http://127.0.0.1:8080` with the printed `obk_live_...` token (or run `books login https://books.example.com` from your workstation).
+## Enabling OIDC SSO, SCIM 2.0, or a reverse proxy
+
+Set these environment variables on `books serve` (or pass the equivalent flags):
+
+```env Example hosted auth configuration
+BOOKS_PUBLIC_URL=https://books.example.com
+
+# Optional OIDC SSO (Google Workspace, Okta, Entra ID, Authentik)
+# Redirect URI to register at your IdP: https://books.example.com/v1/auth/oidc/callback
+BOOKS_OIDC_ISSUER=https://accounts.google.com
+BOOKS_OIDC_CLIENT_ID=your-client-id.apps.googleusercontent.com
+BOOKS_OIDC_CLIENT_SECRET=your-client-secret
+BOOKS_OIDC_DISPLAY_NAME=Google
+
+# Optional SCIM 2.0 provisioning (Base URL: https://books.example.com/scim/v2)
+BOOKS_SCIM_TOKEN=replace-with-long-random-secret
+
+# Optional trusted reverse-proxy headers (Tailscale, Cloudflare Access, Authelia)
+BOOKS_TRUSTED_PROXY_CIDRS=127.0.0.1/32,10.0.0.0/8
+BOOKS_TRUSTED_PROXY_EMAIL_HEADER=Remote-Email
+BOOKS_TRUSTED_PROXY_NAME_HEADER=Remote-Name
+```
+
+See [Access and keys](/docs/access/) for group-to-role mapping and security guarantees.
 
 ## Kubernetes (Helm)
 
@@ -48,12 +82,12 @@ helm upgrade --install openbooks oci://ghcr.io/voska/charts/openbooks \
   -f ./deploy/k8s/example.values.yaml
 ```
 
-Supply `BOOKS_MASTER_KEY` (and `BOOKS_DB` / S3 credentials when using external Postgres or S3) through a Kubernetes Secret referenced by `secrets.existingSecret` (default `openbooks-secrets`).
+Supply `BOOKS_MASTER_KEY` (and `BOOKS_DB`, OIDC/SCIM secrets, or S3 credentials) through a Kubernetes Secret referenced by `secrets.existingSecret` (default `openbooks-secrets`).
 
 ## Scheduler, TLS and reverse proxies
 
 - **Background sync scheduler:** `books serve --enable-scheduler --sync-interval 6h` runs DB-leased sync sweeps (`SELECT ... FOR UPDATE SKIP LOCKED` on PostgreSQL so multi-replica Kubernetes deployments never double-sync). Note that the scheduler is **off** by default in Docker Compose and **on** (`6h`) by default in Helm; the first sweep runs after one full interval.
-- **TLS:** Bind OpenBooks to `127.0.0.1:8080` (or an internal cluster service) behind Caddy, nginx, Traefik, or Envoy Gateway for TLS termination.
+- **TLS:** Bind OpenBooks to `127.0.0.1:8080` (or an internal cluster service) behind Caddy, nginx, Traefik, or Envoy Gateway for TLS termination, and set `BOOKS_PUBLIC_URL=https://books.example.com` so invite links, OIDC callbacks, and `Secure` session cookies use HTTPS.
 - **No `--allow-local-owner` in production:** Leave `--allow-local-owner` disabled whenever the port is reachable beyond loopback.
 
 ## Backups and upgrades
