@@ -5,6 +5,12 @@ description: Install books, create a local SQLite company folder, post a balance
 card: Create a company and post your first entry.
 ---
 
+## Set up with a coding agent
+
+Paste this into your agent. It asks how you want OpenBooks set up, then waits for your approval. To do it yourself, [start at step 1](#1-install-and-create-a-company-folder).
+
+<!-- @ref:setup-prompt -->
+
 ## 1. Install and create a company folder
 
 Install `books` with Homebrew (or see [Install](/docs/install/) for Scoop, Docker, Helm, and source builds), then initialize a local folder holding `books.db` and `blobs/`:

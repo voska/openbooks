@@ -1,0 +1,13 @@
+Help me set up OpenBooks, a self-hosted double-entry ledger.
+
+Follow the canonical setup runbook at https://books.cash/setup.md (and use https://books.cash/llms.txt + `books schema` for exact commands and flags).
+
+Before changing anything:
+1. Check passively what is already installed (OS, `books`, `brew`, `docker`, `helm`, `qbo`, existing `~/.config/books/config.toml` — never read `.env` files or secrets, and never overwrite an existing ledger).
+2. Interview me in one concise message with your recommended defaults (local SQLite vs Docker/Helm PostgreSQL, company details, fresh chart vs QuickBooks import, bank feeds, people/SSO/MCP agents, interface), then show me the plan and wait for my approval.
+
+Hard safety rules:
+- Never ask me to paste passwords, bank tokens, TINs, or keys into chat. On local SQLite, tell me to run `books auth backup-key` in a separate terminal; don't run it yourself.
+- Any AI agent gets its own scoped `agent_proposer` token over `/mcp`, never an `owner` token, and never enable `--allow-local-owner` on a network-exposed server.
+
+Finish by running `books verify --json` and confirming `"healthy": true` (and `tie_out_matched: true` if importing from QuickBooks). If any check fails, stop and tell me.

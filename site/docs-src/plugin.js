@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { escapeHtml } from './highlight.js';
 import { FLAT_NAV } from './nav.js';
 import { loadReferenceData } from './reference.js';
 import { renderMarkdownPage } from './markdown.js';
@@ -112,6 +113,7 @@ function compileAllPages() {
     llmsFullTxt,
     openapiRaw,
     homeJsonLd,
+    setupPrompt: refData.setupPrompt,
   };
 }
 
@@ -158,12 +160,19 @@ export function docsPlugin() {
       return null;
     },
     transformIndexHtml(html) {
-      if (!html.includes('<!-- @seo:home-jsonld -->')) return html;
-      const state = ensureCompiled();
-      return html.replace(
-        '<!-- @seo:home-jsonld -->',
-        `<script type="application/ld+json">${state.homeJsonLd}</script>`
-      );
+      let out = html;
+      if (out.includes('<!-- @seo:home-jsonld -->')) {
+        const state = ensureCompiled();
+        out = out.replace(
+          '<!-- @seo:home-jsonld -->',
+          `<script type="application/ld+json">${state.homeJsonLd}</script>`
+        );
+      }
+      if (out.includes('<!-- @content:setup-prompt -->')) {
+        const state = ensureCompiled();
+        out = out.replace('<!-- @content:setup-prompt -->', escapeHtml(state.setupPrompt));
+      }
+      return out;
     },
     generateBundle() {
       const state = ensureCompiled();
@@ -202,8 +211,9 @@ export function docsPlugin() {
     },
     configureServer(server) {
       server.watcher.add(PAGES_DIR);
+      server.watcher.add(resolve(SITE_DIR, 'public/setup-prompt.txt'));
       server.watcher.on('change', (file) => {
-        if (file.startsWith(PAGES_DIR) || file.startsWith(__dirname)) {
+        if (file.startsWith(PAGES_DIR) || file.startsWith(__dirname) || file.endsWith('setup-prompt.txt')) {
           compiled = null;
           server.ws.send({ type: 'full-reload' });
         }

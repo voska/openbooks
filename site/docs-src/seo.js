@@ -548,6 +548,8 @@ export function renderCleanMarkdown({ body, title, description, canonicalUrl, re
         return renderTokensMarkdown(refData.tokensCSS);
       case 'env':
         return renderEnvMarkdown(refData.cli);
+      case 'setup-prompt':
+        return `Agent setup runbook: ${SITE_ORIGIN}/setup.md\nUser prompt (plain text): ${SITE_ORIGIN}/setup-prompt.txt`;
       default:
         return '';
     }
@@ -587,6 +589,13 @@ export function buildLlmsTxt(pages, version) {
     '- Money is stored as exact 64-bit integer minor units (`int64`) with explicit ISO-4217 currencies and nano-scale FX rates (never floating-point).',
     '- MCP exposes 12 semantic tools; none posts directly to the ledger, and nobody can approve their own proposal.',
     '',
+    '## Setup',
+    '',
+    'Set up OpenBooks end-to-end with an interactive interview, plan confirmation, safe secret handling, and verification.',
+    '',
+    `- [Agent setup runbook (setup.md)](${SITE_ORIGIN}/setup.md): Canonical step-by-step setup guide for coding agents (local SQLite, Docker Compose, Helm, QuickBooks tie-out, bank feeds, OIDC/SCIM, and MCP).`,
+    `- [Copy-and-paste user prompt (setup-prompt.txt)](${SITE_ORIGIN}/setup-prompt.txt): Short trigger prompt users paste into Claude Code, Codex, Cursor, or any coding agent.`,
+    '',
   ];
 
   for (const group of DOCS_NAV) {
@@ -603,6 +612,8 @@ export function buildLlmsTxt(pages, version) {
   lines.push(
     '## Machine-readable artifacts',
     '',
+    `- [Agent setup runbook (setup.md)](${SITE_ORIGIN}/setup.md): Canonical interactive setup runbook for coding agents.`,
+    `- [Copy-and-paste setup prompt (setup-prompt.txt)](${SITE_ORIGIN}/setup-prompt.txt): Short plain-text prompt to paste into Claude Code, Codex, Cursor, or any coding agent.`,
     `- [Full documentation corpus (llms-full.txt)](${SITE_ORIGIN}/llms-full.txt): All 17 OpenBooks documentation guides and generated references in a single Markdown document.`,
     `- [OpenAPI 3.1 specification](${SITE_ORIGIN}/openapi.json): Complete HTTP REST schema for all \`/v1/*\` endpoints.`,
     `- [GitHub repository](${REPO_URL}): Go source code, Helm chart, Docker Compose stack, and canonical agent skill (\`skills/books/SKILL.md\`).`,

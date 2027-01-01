@@ -106,7 +106,10 @@
           <a href="/docs/" class="hero-docs-link">Read the docs &rarr;</a>
         </div>
 
-        <p class="t-small hero-meta">Apache-2.0. Runs on SQLite or PostgreSQL.</p>
+        <p class="t-small hero-meta">
+          Apache-2.0. Runs on SQLite or PostgreSQL.
+          <a href="#run-heading">Set it up with a coding agent</a>.
+        </p>
 
         <div class="shot-frame">
           <picture>
@@ -552,8 +555,11 @@ tie_out_checked          true
         </div>
 
         <div data-tabs style="max-width: 820px">
-          <div class="tab-bar" role="tablist" aria-label="Install method">
-            <button type="button" class="tab-btn" role="tab" id="tab-brew" aria-controls="panel-brew" aria-selected="true">
+          <div class="tab-bar" role="tablist" aria-label="Setup method">
+            <button type="button" class="tab-btn" role="tab" id="tab-agent" aria-controls="panel-agent" aria-selected="true">
+              Agent
+            </button>
+            <button type="button" class="tab-btn" role="tab" id="tab-brew" aria-controls="panel-brew" aria-selected="false" tabindex="-1">
               Homebrew
             </button>
             <button type="button" class="tab-btn" role="tab" id="tab-source" aria-controls="panel-source" aria-selected="false" tabindex="-1">
@@ -567,7 +573,22 @@ tie_out_checked          true
             </button>
           </div>
 
-          <div id="panel-brew" class="tab-panel" role="tabpanel" aria-labelledby="tab-brew">
+          <div id="panel-agent" class="tab-panel" role="tabpanel" aria-labelledby="tab-agent">
+            <div class="code-panel">
+              <div class="code-head">
+                <span class="code-label">Paste into your coding agent</span>
+                <button type="button" class="copy-btn" data-copy-target="run-agent">Copy</button>
+              </div>
+              <pre id="run-agent" class="prompt-text"><!-- @content:setup-prompt --></pre>
+            </div>
+            <p class="t-small prompt-note">
+              Works with Claude Code, Codex, Cursor or any agent that can run commands.
+              <a href="/setup-prompt.txt">Plain text</a> &middot;
+              <a href="/setup.md">Full agent runbook</a>
+            </p>
+          </div>
+
+          <div id="panel-brew" class="tab-panel" role="tabpanel" aria-labelledby="tab-brew" hidden>
             <div class="code-panel">
               <div class="code-head">
                 <span class="code-label">macOS &amp; Linux</span>

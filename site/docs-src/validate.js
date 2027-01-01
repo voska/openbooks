@@ -240,6 +240,8 @@ export function validateDocs({ siteDir, pagesDir, pages, cliData, llmsTxt, sitem
   const requiredPublicFiles = [
     'CNAME',
     'robots.txt',
+    'setup.md',
+    'setup-prompt.txt',
     'favicon.ico',
     'favicon.svg',
     'favicon-48x48.png',
@@ -357,6 +359,60 @@ export function validateDocs({ siteDir, pagesDir, pages, cliData, llmsTxt, sitem
     }
     if (!llmsTxt.includes('](')) {
       errors.push('llms.txt: must contain Markdown links');
+    }
+  }
+
+  // Validate setup.md CLI invocations & internal docs .md links against cli.json + emitted mirrors
+  const setupMdPath = resolve(publicDir, 'setup.md');
+  if (existsSync(setupMdPath)) {
+    const setupMd = readFileSync(setupMdPath, 'utf8');
+    const validMirrors = new Set(pages.map((p) => p.mdFile));
+    for (const m of setupMd.matchAll(/https:\/\/books\.cash\/(docs\/[a-z0-9-]+\.md)/g)) {
+      if (!validMirrors.has(m[1])) {
+        errors.push(`setup.md: broken docs mirror link https://books.cash/${m[1]}`);
+      }
+    }
+    for (const fence of setupMd.matchAll(/```(?:bash|sh|shell)[^\n]*\n([\s\S]*?)```/g)) {
+      for (const line of extractBookInvocations(fence[1])) {
+        const tokens = tokenizeBashCommand(line);
+        if (tokens[0] !== 'books') continue;
+        let i = 1;
+        while (i < tokens.length && tokens[i].startsWith('-')) {
+          const flagToken = tokens[i].split('=')[0];
+          if (flagToken.startsWith('--') && !globalFlags.has(flagToken)) {
+            errors.push(`setup.md: unknown global flag "${flagToken}" in "${line}"`);
+          }
+          if (!tokens[i].includes('=') && !globalBoolFlags.has(flagToken)) {
+            i += 2;
+          } else {
+            i += 1;
+          }
+        }
+        if (i >= tokens.length) continue;
+        let matchedPath = null;
+        let matchLen = 0;
+        for (let len = Math.min(3, tokens.length - i); len >= 1; len--) {
+          const candidate = tokens.slice(i, i + len).join(' ');
+          if (commands.has(candidate)) {
+            matchedPath = candidate;
+            matchLen = len;
+            break;
+          }
+        }
+        if (!matchedPath) {
+          errors.push(`setup.md: unknown books command "${tokens.slice(i, i + 2).join(' ')}" in "${line}"`);
+          continue;
+        }
+        const allowedFlags = commands.get(matchedPath);
+        for (let j = i + matchLen; j < tokens.length; j++) {
+          const t = tokens[j];
+          if (!t.startsWith('--') || t === '--') continue;
+          const flagName = t.split('=')[0];
+          if (!allowedFlags.has(flagName)) {
+            errors.push(`setup.md: unknown flag "${flagName}" on "books ${matchedPath}" in "${line}"`);
+          }
+        }
+      }
     }
   }
 

@@ -384,6 +384,13 @@ html[data-theme='dark'][data-skin-preview='espresso'] {
   margin: 16px 0 24px;
 }
 
+.docs-prose .prompt-note {
+  margin: -8px 0 24px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--ink-2);
+}
+
 .docs-prose .docs-tabs .tab-bar {
   margin-top: 0;
 }

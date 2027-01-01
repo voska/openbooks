@@ -9,6 +9,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const SITE_DIR = resolve(__dirname, '..');
 const DATA_DIR = resolve(SITE_DIR, 'data');
 const TOKENS_CSS_PATH = resolve(SITE_DIR, '../web/src/styles/tokens.css');
+const SETUP_PROMPT_PATH = resolve(SITE_DIR, 'public/setup-prompt.txt');
 
 export function loadReferenceData() {
   const readJSON = (name) => JSON.parse(readFileSync(resolve(DATA_DIR, name), 'utf8'));
@@ -20,6 +21,7 @@ export function loadReferenceData() {
     errors: readJSON('errors.json'),
     mcp: readJSON('mcp.json'),
     tokensCSS: readFileSync(TOKENS_CSS_PATH, 'utf8'),
+    setupPrompt: readFileSync(SETUP_PROMPT_PATH, 'utf8').trim(),
   };
 }
 

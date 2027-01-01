@@ -275,6 +275,17 @@ export function renderMarkdownPage({ raw, slug, pageHref, pageTitle, refData }) 
         return stash(renderTokenSwatches(refData.tokensCSS, collector));
       case 'env':
         return stash(renderEnvVars(refData.cli, collector));
+      case 'setup-prompt': {
+        const copyId = `setup-prompt-${idCounter.n++}`;
+        return stash(
+          `<div class="code-panel">` +
+            `<div class="code-head"><span class="code-label">Paste into your coding agent</span>` +
+            `<button type="button" class="copy-btn" data-copy-target="${escapeHtml(copyId)}">Copy</button></div>` +
+            `<pre id="${escapeHtml(copyId)}" class="prompt-text">${escapeHtml(refData.setupPrompt)}</pre>` +
+            `</div>` +
+            `<p class="t-small prompt-note">Works with Claude Code, Codex, Cursor or any agent that can run commands. <a href="/setup-prompt.txt">Plain text</a> &middot; <a href="/setup.md">Full agent runbook</a></p>`
+        );
+      }
       default:
         throw new Error(`Unknown @ref directive: ${name}`);
     }
