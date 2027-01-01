@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/voska/openbooks/internal/auth"
 	"github.com/voska/openbooks/internal/blobs"
 	"github.com/voska/openbooks/internal/domain"
@@ -242,6 +244,14 @@ func ComputeAuditHash(
 	_, _ = h.Write([]byte(prevHash))
 	_, _ = h.Write(canonical)
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// isUniqueConflict reports whether err violates exactly this PostgreSQL constraint or SQLite column list.
+func isUniqueConflict(err error, constraint, columns string) bool {
+	if pg, ok := errors.AsType[*pgconn.PgError](err); ok {
+		return pg.Code == "23505" && pg.ConstraintName == constraint
+	}
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: "+columns+" (")
 }
 
 func mapDBErr(err error) error {

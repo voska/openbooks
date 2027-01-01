@@ -16,6 +16,7 @@ import (
 	"github.com/voska/openbooks/internal/auth"
 	"github.com/voska/openbooks/internal/domain"
 	"github.com/voska/openbooks/internal/errfmt"
+	"github.com/voska/openbooks/internal/store"
 )
 
 // JournalLineInput specifies one debit or credit leg when creating or previewing an entry.
@@ -190,6 +191,14 @@ func (s *Service) PreviewEntry(ctx context.Context, actor auth.Actor, entitySlug
 	return preview, nil
 }
 
+// refuseReversalLink keeps ReversesEntryID internal to ReverseEntry and FX revaluation.
+func refuseReversalLink(in PostEntryInput) error {
+	if in.ReversesEntryID == nil {
+		return nil
+	}
+	return errfmt.New(errfmt.ExitUsage, "reversal_link_not_allowed", "reverses_entry_id is not allowed when posting, proposing or approving an entry", "Reverse the original entry instead.", nil)
+}
+
 // PostEntry validates and atomically posts a balanced double-entry journal entry.
 func (s *Service) PostEntry(ctx context.Context, actor auth.Actor, entitySlug string, in PostEntryInput) (JournalEntry, error) {
 	perm := auth.PermEntryPost
@@ -197,6 +206,9 @@ func (s *Service) PostEntry(ctx context.Context, actor auth.Actor, entitySlug st
 		perm = auth.PermEntryPostAdjusting
 	}
 	if err := actor.Authorize(perm, entitySlug); err != nil {
+		return JournalEntry{}, err
+	}
+	if err := refuseReversalLink(in); err != nil {
 		return JournalEntry{}, err
 	}
 	ent, err := s.getEntityBySlug(ctx, s.db.SQL, entitySlug)
@@ -231,6 +243,9 @@ func (s *Service) PostEntry(ctx context.Context, actor auth.Actor, entitySlug st
 // requiring approval from a different actor (no self-approval).
 func (s *Service) ProposeEntry(ctx context.Context, actor auth.Actor, entitySlug string, in PostEntryInput) (Proposal, error) {
 	if err := actor.Authorize(auth.PermEntryPropose, entitySlug); err != nil {
+		return Proposal{}, err
+	}
+	if err := refuseReversalLink(in); err != nil {
 		return Proposal{}, err
 	}
 	ent, err := s.getEntityBySlug(ctx, s.db.SQL, entitySlug)
@@ -365,6 +380,9 @@ func (s *Service) ApproveProposal(ctx context.Context, actor auth.Actor, entityS
 				nil,
 			)
 		}
+		if err := refuseReversalLink(prop.Payload); err != nil {
+			return err
+		}
 
 		approvedBy := actor.ID
 		entry, postErr := s.postEntryTx(ctx, tx, actor, ent, prop.Payload, hashJSON(prop.Payload), &approvedBy)
@@ -470,21 +488,27 @@ func (s *Service) ReverseEntry(ctx context.Context, actor auth.Actor, entitySlug
 		return JournalEntry{}, errfmt.New(errfmt.ExitInvariantViolation, "not_posted", "only posted entries can be reversed", "", nil)
 	}
 
-	// Prevent double-reversal.
-	var revCount int
-	if err := s.db.SQL.QueryRowContext(ctx, s.db.Rebind(`SELECT COUNT(*) FROM journal_entries WHERE entity_id = ? AND reverses_entry_id = ?`), ent.ID, orig.ID).Scan(&revCount); err != nil {
-		return JournalEntry{}, fmt.Errorf("check existing reversal: %w", err)
+	// Answer a repeat early. The unique index decides between concurrent reversals.
+	reversed, err := s.hasReversal(ctx, ent.ID, orig.ID)
+	if err != nil {
+		return JournalEntry{}, err
 	}
-	if revCount > 0 {
-		return JournalEntry{}, errfmt.New(errfmt.ExitInvariantViolation, "already_reversed", fmt.Sprintf("entry %s has already been reversed", orig.ID), "", nil)
+	if reversed {
+		return JournalEntry{}, alreadyReversed(orig.ID, nil)
 	}
 
 	in := ReversalInput(orig, reverseDate, reason)
 
-	var reversed JournalEntry
+	var reversal JournalEntry
 	err = s.withTx(ctx, func(tx *sql.Tx) error {
+		if s.db.Dialect == store.DialectSQLite {
+			// Write first so SQLite waits for a concurrent reversal instead of failing to upgrade a read snapshot.
+			if _, err := tx.ExecContext(ctx, `UPDATE journal_entries SET id = id WHERE FALSE`); err != nil {
+				return fmt.Errorf("lock ledger for reversal: %w", err)
+			}
+		}
 		var postErr error
-		reversed, postErr = s.postEntryTx(ctx, tx, actor, ent, in, hashJSON(in), nil)
+		reversal, postErr = s.postEntryTx(ctx, tx, actor, ent, in, hashJSON(in), nil)
 		if postErr != nil {
 			return postErr
 		}
@@ -500,7 +524,7 @@ func (s *Service) ReverseEntry(ctx context.Context, actor auth.Actor, entitySlug
 		if n, _ := res.RowsAffected(); n > 0 {
 			_, auditErr := s.appendAuditTx(ctx, tx, actor, &ent.ID, "staged.reopen", "journal_entry", orig.ID, nil, map[string]any{
 				"reopened_count":    n,
-				"reversal_entry_id": reversed.ID,
+				"reversal_entry_id": reversal.ID,
 			})
 			if auditErr != nil {
 				return auditErr
@@ -508,10 +532,32 @@ func (s *Service) ReverseEntry(ctx context.Context, actor auth.Actor, entitySlug
 		}
 		return nil
 	})
+	if isUniqueConflict(err, "idx_journal_entries_reverses_entry_id", "journal_entries.entity_id, journal_entries.reverses_entry_id") {
+		return JournalEntry{}, alreadyReversed(orig.ID, err)
+	}
+	if isUniqueConflict(err, "journal_entries_entity_id_entry_number_key", "journal_entries.entity_id, journal_entries.entry_number") {
+		// Any concurrent entry can take the number. Only a committed link in this entity proves a reversal won.
+		if reversed, checkErr := s.hasReversal(ctx, ent.ID, orig.ID); checkErr == nil && reversed {
+			return JournalEntry{}, alreadyReversed(orig.ID, err)
+		}
+	}
 	if err != nil {
 		return JournalEntry{}, err
 	}
-	return reversed, nil
+	return reversal, nil
+}
+
+// hasReversal reports whether an entry in the same entity already reverses entryID.
+func (s *Service) hasReversal(ctx context.Context, entityID, entryID string) (bool, error) {
+	var count int
+	if err := s.db.SQL.QueryRowContext(ctx, s.db.Rebind(`SELECT COUNT(*) FROM journal_entries WHERE entity_id = ? AND reverses_entry_id = ?`), entityID, entryID).Scan(&count); err != nil {
+		return false, fmt.Errorf("check existing reversal: %w", err)
+	}
+	return count > 0, nil
+}
+
+func alreadyReversed(entryID string, cause error) error {
+	return errfmt.New(errfmt.ExitInvariantViolation, "already_reversed", fmt.Sprintf("entry %s has already been reversed", entryID), "", cause)
 }
 
 // ReversalInput flips a journal entry's lines for preview or posting.
