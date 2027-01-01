@@ -137,6 +137,14 @@ func runMilestone5Conformance(t *testing.T, db *store.DB) {
 	if err != nil || reval.UnrealizedDelta.AmountMinor != 50000 || reval.RevalEntryID == nil || reval.ReversalEntryID == nil {
 		t.Fatalf("RunFXRevaluation unexpected: %+v err=%v", reval, err)
 	}
+	autoReversal, err := svc.GetEntry(ctx, owner, "example-trading", *reval.ReversalEntryID)
+	if err != nil || autoReversal.EntryDate != "2027-01-01" || autoReversal.ReversesEntryID == nil || *autoReversal.ReversesEntryID != *reval.RevalEntryID {
+		t.Fatalf("FX auto-reversal is not linked to its revaluation: %+v err=%v", autoReversal, err)
+	}
+	var fxLinks int
+	if err := db.SQL.QueryRowContext(ctx, `SELECT COUNT(*) FROM journal_entries WHERE reverses_entry_id IS NOT NULL`).Scan(&fxLinks); err != nil || fxLinks != 1 {
+		t.Fatalf("FX reversal links = %d, want 1, err=%v", fxLinks, err)
+	}
 
 	// On 2026-12-31, 1020 carries $11,000.00; on 2027-01-01 (after auto-reversal), 1020 returns cleanly to $10,500.00!
 	tbDec31, _ := svc.TrialBalance(ctx, owner, "example-trading", "2026-12-31", false)

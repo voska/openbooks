@@ -79,15 +79,7 @@ func checkSingleReversal(t *testing.T, db *store.DB, duplicates bool) {
 	}
 	var otherID, legacyID string
 	if !duplicates {
-		// Seed a posted legacy link without relying on public posting accepting it.
-		otherID = domain.NewID().String()
-		cash, revenue := domain.NewID().String(), domain.NewID().String()
-		execMust(t, db, "INSERT INTO entities (id, slug, legal_name, created_at) VALUES (?, 'other', 'Other LLC', ?)", otherID, original.CreatedAt)
-		execMust(t, db, `INSERT INTO accounts (id, entity_id, code, name, account_type, created_at)
-			VALUES (?, ?, '1000', 'Cash', 'asset', ?), (?, ?, '4000', 'Sales', 'revenue', ?)`,
-			cash, otherID, original.CreatedAt, revenue, otherID, original.CreatedAt)
-		legacyID = stageBalancedEntry(t, db, otherID, 1, original.EntryDate, 0, cash, revenue, original.CreatedAt)
-		execMust(t, db, `UPDATE journal_entries SET reverses_entry_id = ?, status = 'posted', posted_at = created_at WHERE id = ?`, original.ID, legacyID)
+		otherID, legacyID = seedLegacyReversal(t, db, original)
 	} else if err := insert(5); err != nil {
 		t.Fatal(err)
 	}
@@ -184,6 +176,20 @@ func checkSingleReversal(t *testing.T, db *store.DB, duplicates bool) {
 	if strings.Join(strings.Fields(definition), " ") != want {
 		t.Fatalf("unexpected index definition: %s", definition)
 	}
+}
+
+// seedLegacyReversal posts an entry in a second entity linked to original, without relying on public posting accepting it.
+func seedLegacyReversal(t *testing.T, db *store.DB, original ledger.JournalEntry) (otherID, legacyID string) {
+	t.Helper()
+	otherID = domain.NewID().String()
+	cash, revenue := domain.NewID().String(), domain.NewID().String()
+	execMust(t, db, "INSERT INTO entities (id, slug, legal_name, created_at) VALUES (?, 'other', 'Other LLC', ?)", otherID, original.CreatedAt)
+	execMust(t, db, `INSERT INTO accounts (id, entity_id, code, name, account_type, created_at)
+		VALUES (?, ?, '1000', 'Cash', 'asset', ?), (?, ?, '4000', 'Sales', 'revenue', ?)`,
+		cash, otherID, original.CreatedAt, revenue, otherID, original.CreatedAt)
+	legacyID = stageBalancedEntry(t, db, otherID, 1, original.EntryDate, 0, cash, revenue, original.CreatedAt)
+	execMust(t, db, `UPDATE journal_entries SET reverses_entry_id = ?, status = 'posted', posted_at = created_at WHERE id = ?`, original.ID, legacyID)
+	return otherID, legacyID
 }
 
 func isReversalConflict(db *store.DB, err error) bool {
