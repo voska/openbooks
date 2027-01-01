@@ -1,0 +1,241 @@
+{
+  "roles": [
+    {
+      "role": "owner",
+      "permissions": [
+        "account:read",
+        "account:write",
+        "attachment:read",
+        "attachment:write",
+        "audit:read",
+        "audit:verify",
+        "claim:approve",
+        "claim:settle",
+        "claim:submit",
+        "dimension:write",
+        "entity:read",
+        "entity:write",
+        "entry:post",
+        "entry:post_adjusting",
+        "entry:preview",
+        "entry:propose",
+        "entry:read",
+        "entry:reverse",
+        "export:cpa",
+        "export:tin",
+        "period:lock",
+        "period:reopen",
+        "proposal:read",
+        "proposal:review",
+        "reconcile:write",
+        "report:read",
+        "source:manage",
+        "source:sync",
+        "token:manage"
+      ]
+    },
+    {
+      "role": "accountant",
+      "permissions": [
+        "account:read",
+        "account:write",
+        "attachment:read",
+        "audit:read",
+        "audit:verify",
+        "claim:approve",
+        "entity:read",
+        "entry:post_adjusting",
+        "entry:preview",
+        "entry:propose",
+        "entry:read",
+        "entry:reverse",
+        "export:cpa",
+        "export:tin",
+        "period:lock",
+        "proposal:read",
+        "proposal:review",
+        "reconcile:write",
+        "report:read"
+      ]
+    },
+    {
+      "role": "bookkeeper",
+      "permissions": [
+        "account:read",
+        "account:write",
+        "attachment:read",
+        "attachment:write",
+        "audit:read",
+        "audit:verify",
+        "claim:approve",
+        "claim:settle",
+        "claim:submit",
+        "dimension:write",
+        "entity:read",
+        "entry:post",
+        "entry:preview",
+        "entry:propose",
+        "entry:read",
+        "entry:reverse",
+        "export:cpa",
+        "proposal:read",
+        "proposal:review",
+        "reconcile:write",
+        "report:read",
+        "source:manage",
+        "source:sync"
+      ]
+    },
+    {
+      "role": "agent_proposer",
+      "permissions": [
+        "account:read",
+        "attachment:read",
+        "attachment:write",
+        "audit:read",
+        "audit:verify",
+        "claim:submit",
+        "entity:read",
+        "entry:preview",
+        "entry:propose",
+        "entry:read",
+        "proposal:read",
+        "report:read",
+        "source:sync"
+      ]
+    },
+    {
+      "role": "read_only",
+      "permissions": [
+        "account:read",
+        "attachment:read",
+        "audit:read",
+        "audit:verify",
+        "entity:read",
+        "entry:preview",
+        "entry:read",
+        "proposal:read",
+        "report:read"
+      ]
+    }
+  ],
+  "permissions": [
+    "account:read",
+    "account:write",
+    "attachment:read",
+    "attachment:write",
+    "audit:read",
+    "audit:verify",
+    "claim:approve",
+    "claim:settle",
+    "claim:submit",
+    "dimension:write",
+    "entity:read",
+    "entity:write",
+    "entry:post",
+    "entry:post_adjusting",
+    "entry:preview",
+    "entry:propose",
+    "entry:read",
+    "entry:reverse",
+    "export:cpa",
+    "export:tin",
+    "period:lock",
+    "period:reopen",
+    "proposal:read",
+    "proposal:review",
+    "reconcile:write",
+    "report:read",
+    "source:manage",
+    "source:sync",
+    "token:manage"
+  ],
+  "packs": [
+    {
+      "key": "all",
+      "title": "Unrestricted (role-bounded)",
+      "description": "Allows every permission granted by the token's role.",
+      "permissions": null
+    },
+    {
+      "key": "tax-preparation",
+      "title": "Tax preparation (CPA)",
+      "description": "Read books, reports, reconciliations, and tax exports. Post only entries marked as adjusting on any date outside hard-closed periods. Reveal and export TINs.",
+      "permissions": [
+        "entity:read",
+        "account:read",
+        "entry:read",
+        "entry:preview",
+        "entry:post_adjusting",
+        "proposal:read",
+        "report:read",
+        "audit:read",
+        "audit:verify",
+        "export:cpa",
+        "export:tin",
+        "attachment:read"
+      ]
+    },
+    {
+      "key": "bank-sync",
+      "title": "Bank \u0026 feed sync",
+      "description": "Read accounts and sync/propose staged bank categorizations without direct posting authority.",
+      "permissions": [
+        "entity:read",
+        "account:read",
+        "entry:read",
+        "entry:preview",
+        "entry:propose",
+        "proposal:read",
+        "source:sync",
+        "attachment:read"
+      ]
+    },
+    {
+      "key": "ar-automation",
+      "title": "Accounts receivable automation",
+      "description": "Read accounts, journal entries, reports, bank-feed transactions and all attachments, which may include W-9s. Post any journal entry unless it is marked as adjusting. Match or ignore bank-feed transactions. Upload, link and unlink attachments. Cannot modify periods or tokens.",
+      "permissions": [
+        "entity:read",
+        "account:read",
+        "entry:read",
+        "entry:preview",
+        "entry:propose",
+        "entry:post",
+        "report:read",
+        "attachment:read",
+        "attachment:write"
+      ]
+    },
+    {
+      "key": "reporting-only",
+      "title": "Reporting \u0026 audit read-only",
+      "description": "Strict read-only access to financial statements, general ledger, and audit verification.",
+      "permissions": [
+        "entity:read",
+        "account:read",
+        "entry:read",
+        "report:read",
+        "audit:read",
+        "audit:verify",
+        "attachment:read"
+      ]
+    },
+    {
+      "key": "receipt-intake",
+      "title": "Receipt \u0026 reimbursement intake",
+      "description": "Upload receipts and submit expense claims/proposals without direct GL posting.",
+      "permissions": [
+        "entity:read",
+        "account:read",
+        "entry:read",
+        "entry:preview",
+        "entry:propose",
+        "proposal:read",
+        "attachment:read",
+        "attachment:write",
+        "claim:submit"
+      ]
+    }
+  ]
+}

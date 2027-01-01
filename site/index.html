@@ -8,7 +8,7 @@
       name="description"
       content="OpenBooks is a self-hosted double-entry ledger in a single binary for humans and AI agents. SQLite or PostgreSQL, CLI, REST, MCP, and an embedded web UI."
     />
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script>
       (function () {
         try {
@@ -26,7 +26,7 @@
   <body>
     <header class="site-header">
       <div class="container site-nav">
-        <a href="./" class="brand-link">
+        <a href="/" class="brand-link">
           <svg width="24" height="24" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <rect x="1" y="1" width="14" height="14" rx="4" fill="var(--accent)" />
             <rect x="4" y="5.25" width="8" height="2" rx="1" fill="var(--on-accent)" />
@@ -36,7 +36,7 @@
         </a>
 
         <nav class="nav-links" aria-label="Primary">
-          <a href="./docs.html" class="nav-link">Docs</a>
+          <a href="/docs/" class="nav-link">Docs</a>
           <a href="https://github.com/voska/openbooks" class="nav-link">GitHub</a>
           <button type="button" id="theme-toggle" class="theme-btn" aria-label="Switch theme">
             <svg data-icon="moon" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -66,7 +66,7 @@
             <code id="hero-install-cmd">brew install voska/tap/books</code>
             <button type="button" class="copy-btn" data-copy-target="hero-install-cmd">Copy</button>
           </div>
-          <a href="./docs.html" class="hero-docs-link">Read the docs &rarr;</a>
+          <a href="/docs/" class="hero-docs-link">Read the docs &rarr;</a>
         </div>
 
         <p class="t-small hero-meta">Apache-2.0. Runs on SQLite or PostgreSQL.</p>
@@ -75,14 +75,14 @@
           <picture>
             <source
               media="(max-width: 640px)"
-              srcset="./shots/home-mobile-light.webp"
-              data-light="./shots/home-mobile-light.webp"
-              data-dark="./shots/home-mobile-dark.webp"
+              srcset="/shots/home-mobile-light.webp"
+              data-light="/shots/home-mobile-light.webp"
+              data-dark="/shots/home-mobile-dark.webp"
             />
             <img
-              src="./shots/home-light.webp"
-              data-light="./shots/home-light.webp"
-              data-dark="./shots/home-dark.webp"
+              src="/shots/home-light.webp"
+              data-light="/shots/home-light.webp"
+              data-dark="/shots/home-dark.webp"
               alt="OpenBooks Home showing cash, receivables, payables, monthly profit bars with closed and open months, and items waiting on review"
               width="1440"
               height="800"
@@ -245,14 +245,14 @@ claude mcp add --transport http openbooks http://127.0.0.1:8080/mcp \
           <picture>
             <source
               media="(max-width: 640px)"
-              srcset="./shots/proposals-mobile-light.webp"
-              data-light="./shots/proposals-mobile-light.webp"
-              data-dark="./shots/proposals-mobile-dark.webp"
+              srcset="/shots/proposals-mobile-light.webp"
+              data-light="/shots/proposals-mobile-light.webp"
+              data-dark="/shots/proposals-mobile-dark.webp"
             />
             <img
-              src="./shots/proposals-light.webp"
-              data-light="./shots/proposals-light.webp"
-              data-dark="./shots/proposals-dark.webp"
+              src="/shots/proposals-light.webp"
+              data-light="/shots/proposals-light.webp"
+              data-dark="/shots/proposals-dark.webp"
               alt="OpenBooks Agent proposals screen showing a pending $2,750.00 entry proposed by bookkeeper-agent with Reject and Approve and post controls"
               width="1440"
               height="610"
@@ -378,14 +378,14 @@ claude mcp add --transport http openbooks http://127.0.0.1:8080/mcp \
           <picture>
             <source
               media="(max-width: 640px)"
-              srcset="./shots/pnl-mobile-light.webp"
-              data-light="./shots/pnl-mobile-light.webp"
-              data-dark="./shots/pnl-mobile-dark.webp"
+              srcset="/shots/pnl-mobile-light.webp"
+              data-light="/shots/pnl-mobile-light.webp"
+              data-dark="/shots/pnl-mobile-dark.webp"
             />
             <img
-              src="./shots/pnl-light.webp"
-              data-light="./shots/pnl-light.webp"
-              data-dark="./shots/pnl-dark.webp"
+              src="/shots/pnl-light.webp"
+              data-light="/shots/pnl-light.webp"
+              data-dark="/shots/pnl-dark.webp"
               alt="OpenBooks Profit and Loss statement for Northwind Advisory showing $368,400.00 revenue, $84,045.03 COGS, $73,357.79 operating expenses, and $210,997.18 net income"
               width="912"
               height="687"
@@ -481,14 +481,14 @@ tie_out_checked          true
             <picture>
               <source
                 media="(max-width: 640px)"
-                srcset="./shots/home-reskin-mobile-light.webp"
-                data-light="./shots/home-reskin-mobile-light.webp"
-                data-dark="./shots/home-reskin-mobile-dark.webp"
+                srcset="/shots/home-reskin-mobile-light.webp"
+                data-light="/shots/home-reskin-mobile-light.webp"
+                data-dark="/shots/home-reskin-mobile-dark.webp"
               />
               <img
-                src="./shots/home-reskin-light.webp"
-                data-light="./shots/home-reskin-light.webp"
-                data-dark="./shots/home-reskin-dark.webp"
+                src="/shots/home-reskin-light.webp"
+                data-light="/shots/home-reskin-light.webp"
+                data-dark="/shots/home-reskin-dark.webp"
                 alt="OpenBooks Home restyled in espresso brown using brand.css passed to --ui-css"
                 width="1440"
                 height="800"
@@ -588,13 +588,13 @@ docker compose exec books books token create --label owner --role owner</pre>
           <span>OpenBooks &middot; Apache-2.0</span>
         </div>
         <div class="footer-links">
-          <a href="./docs.html">Docs</a>
+          <a href="/docs/">Docs</a>
           <a href="https://github.com/voska/openbooks">GitHub</a>
           <a href="https://github.com/voska/openbooks/releases">Releases</a>
         </div>
       </footer>
     </main>
 
-    <script type="module" src="./src/main.js"></script>
+    <script type="module" src="/src/main.js"></script>
   </body>
 </html>

@@ -1,0 +1,2560 @@
+{
+  "name": "books",
+  "help": "OpenBooks — headless, self-hosted double-entry accounting for humans and AI agents.",
+  "flags": [
+    {
+      "name": "--help",
+      "short": "-h",
+      "help": "Show context-sensitive help."
+    },
+    {
+      "name": "--profile",
+      "env": [
+        "BOOKS_PROFILE"
+      ],
+      "help": "Named profile from ~/.config/books/config.toml."
+    },
+    {
+      "name": "--entity",
+      "env": [
+        "BOOKS_ENTITY"
+      ],
+      "help": "Target entity slug."
+    },
+    {
+      "name": "--db",
+      "env": [
+        "BOOKS_DB"
+      ],
+      "help": "SQLite file path or PostgreSQL DSN."
+    },
+    {
+      "name": "--blobs",
+      "env": [
+        "BOOKS_BLOBS"
+      ],
+      "help": "Local blob storage directory (defaults to ./blobs next to SQLite DB)."
+    },
+    {
+      "name": "--s3-endpoint",
+      "env": [
+        "BOOKS_S3_ENDPOINT"
+      ],
+      "help": "S3/RustFS/R2 endpoint URL for blob storage."
+    },
+    {
+      "name": "--s3-bucket",
+      "env": [
+        "BOOKS_S3_BUCKET"
+      ],
+      "help": "S3/RustFS/R2 bucket name."
+    },
+    {
+      "name": "--s3-region",
+      "env": [
+        "BOOKS_S3_REGION"
+      ],
+      "default": "us-east-1",
+      "help": "S3 region."
+    },
+    {
+      "name": "--s3-access-key",
+      "env": [
+        "BOOKS_S3_ACCESS_KEY"
+      ],
+      "help": "S3/RustFS access key."
+    },
+    {
+      "name": "--s3-secret-key",
+      "env": [
+        "BOOKS_S3_SECRET_KEY"
+      ],
+      "help": "S3/RustFS secret key."
+    },
+    {
+      "name": "--master-key",
+      "env": [
+        "BOOKS_MASTER_KEY"
+      ],
+      "help": "Base64 32-byte AES-256-GCM key for bank tokens \u0026 TINs."
+    },
+    {
+      "name": "--server",
+      "env": [
+        "BOOKS_SERVER"
+      ],
+      "help": "Remote OpenBooks HTTP API URL."
+    },
+    {
+      "name": "--token",
+      "env": [
+        "BOOKS_TOKEN"
+      ],
+      "help": "Bearer token for remote OpenBooks HTTP API."
+    },
+    {
+      "name": "--config",
+      "env": [
+        "BOOKS_CONFIG"
+      ],
+      "help": "Path to profiles config.toml."
+    },
+    {
+      "name": "--json",
+      "short": "-j",
+      "help": "Output machine-readable JSON to stdout."
+    },
+    {
+      "name": "--plain",
+      "short": "-p",
+      "help": "Output tab-separated values with no color."
+    },
+    {
+      "name": "--results-only",
+      "help": "Strip envelope metadata and emit data only (with --json)."
+    },
+    {
+      "name": "--select",
+      "help": "Project output to specific dot-path fields."
+    },
+    {
+      "name": "--quiet",
+      "short": "-q",
+      "help": "Suppress non-error stdout output."
+    },
+    {
+      "name": "--dry-run",
+      "short": "-n",
+      "help": "Preview mutating actions without writing."
+    },
+    {
+      "name": "--no-input",
+      "help": "Never prompt; fail if confirmation is required."
+    },
+    {
+      "name": "--force",
+      "help": "Skip interactive confirmation prompts."
+    },
+    {
+      "name": "--no-color",
+      "env": [
+        "NO_COLOR"
+      ],
+      "help": "Disable ANSI colors."
+    }
+  ],
+  "subcommands": [
+    {
+      "name": "setup",
+      "help": "Guided one-command onboarding: create folder, encryption key, profile, entity, and optional QBO import.",
+      "flags": [
+        {
+          "name": "--dir",
+          "help": "Local folder for books.db and blobs/ (default: ~/Books)."
+        },
+        {
+          "name": "--server-url",
+          "help": "Connect to a hosted/remote OpenBooks server instead of local storage."
+        },
+        {
+          "name": "--bearer-token",
+          "help": "Bearer token when setting up a remote server non-interactively."
+        },
+        {
+          "name": "--name",
+          "help": "Company legal name (e.g., 'Example Studio, LLC')."
+        },
+        {
+          "name": "--slug",
+          "help": "Short company slug (auto-generated from --name if omitted)."
+        },
+        {
+          "name": "--type",
+          "help": "Business type: smllc, individual, partnership, scorp, ccorp, nonprofit."
+        },
+        {
+          "name": "--tax-form",
+          "help": "Optional IRS tax form override (auto-picked from --type if omitted)."
+        },
+        {
+          "name": "--basis",
+          "help": "Optional accounting basis override: cash or accrual (auto-picked from --type if omitted)."
+        },
+        {
+          "name": "--currency",
+          "default": "USD",
+          "help": "Functional ISO-4217 currency."
+        },
+        {
+          "name": "--profile-name",
+          "help": "Profile name to save \u0026 activate (defaults to company slug)."
+        },
+        {
+          "name": "--import-qbo",
+          "help": "Import Chart of Accounts and transactions from authenticated local 'qbo' CLI."
+        },
+        {
+          "name": "--qbo-realm",
+          "help": "Optional QuickBooks Online company/realm ID for --import-qbo."
+        }
+      ]
+    },
+    {
+      "name": "login",
+      "help": "Sign in to a hosted or self-hosted OpenBooks server and save the active profile.",
+      "flags": [
+        {
+          "name": "--profile-name",
+          "help": "Profile name to save (defaults to server hostname slug)."
+        },
+        {
+          "name": "--default-entity",
+          "help": "Optional default entity slug for this profile."
+        },
+        {
+          "name": "--bearer-token",
+          "help": "Existing bearer token (skips browser device login when provided)."
+        },
+        {
+          "name": "--label",
+          "help": "Device label shown in token audit list (defaults to hostname)."
+        },
+        {
+          "name": "--timeout",
+          "default": "300",
+          "help": "Seconds to wait for browser login approval."
+        }
+      ],
+      "positionals": [
+        {
+          "name": "server-url",
+          "required": false,
+          "help": "OpenBooks server URL (e.g., https://books.yourdomain.com)."
+        }
+      ]
+    },
+    {
+      "name": "logout",
+      "help": "Remove a saved remote bearer token from OS Keychain.",
+      "positionals": [
+        {
+          "name": "profile-name",
+          "required": false,
+          "help": "Profile name to sign out (defaults to active profile)."
+        }
+      ]
+    },
+    {
+      "name": "init",
+      "help": "Initialize a new local OpenBooks folder (SQLite DB, blobs/, auto-key, default profile).",
+      "dry_run": true,
+      "flags": [
+        {
+          "name": "--profile-name",
+          "default": "default",
+          "help": "Profile name to register in ~/.config/books/config.toml."
+        },
+        {
+          "name": "--no-profile",
+          "help": "Do not register or update a profile in ~/.config/books/config.toml."
+        }
+      ],
+      "positionals": [
+        {
+          "name": "dir",
+          "required": false,
+          "help": "Directory to initialize (default: current directory)."
+        }
+      ]
+    },
+    {
+      "name": "profile",
+      "help": "Manage named CLI profiles (~/.config/books/config.toml).",
+      "subcommands": [
+        {
+          "name": "add",
+          "help": "Add or update a named profile.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--target-db",
+              "help": "SQLite file path or PostgreSQL DSN (defaults to global --db)."
+            },
+            {
+              "name": "--target-server",
+              "help": "Remote HTTP API URL (defaults to global --server)."
+            },
+            {
+              "name": "--default-entity",
+              "help": "Default entity slug (defaults to global --entity)."
+            },
+            {
+              "name": "--use",
+              "help": "Immediately mark this profile active."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "name",
+              "required": true,
+              "help": "Profile name slug (e.g., studio-local, prod)."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List configured profiles.",
+          "dry_run": true
+        },
+        {
+          "name": "use",
+          "help": "Set the default active profile.",
+          "dry_run": true,
+          "positionals": [
+            {
+              "name": "name",
+              "required": true,
+              "help": "Profile name to activate."
+            }
+          ]
+        },
+        {
+          "name": "remove",
+          "help": "Remove a named profile.",
+          "dry_run": true,
+          "positionals": [
+            {
+              "name": "name",
+              "required": true,
+              "help": "Profile name to remove."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "entity",
+      "help": "Create and inspect legal entities and subsidiaries.",
+      "subcommands": [
+        {
+          "name": "create",
+          "help": "Create a new entity (optionally seeding a starter IRS-mapped Chart of Accounts).",
+          "flags": [
+            {
+              "name": "--name",
+              "required": true,
+              "help": "Legal company name."
+            },
+            {
+              "name": "--country",
+              "default": "US",
+              "help": "2-letter country code."
+            },
+            {
+              "name": "--kind",
+              "enum": [
+                "operating",
+                "elimination"
+              ],
+              "default": "operating",
+              "help": "operating or elimination."
+            },
+            {
+              "name": "--type",
+              "enum": [
+                "smllc",
+                "ccorp",
+                "scorp",
+                "partnership",
+                "nonprofit",
+                "individual"
+              ],
+              "default": "smllc",
+              "help": "Entity legal structure."
+            },
+            {
+              "name": "--tax-form",
+              "enum": [
+                "schedule_c",
+                "1120",
+                "1120s",
+                "1065",
+                "disregarded_sub",
+                "none"
+              ],
+              "default": "schedule_c",
+              "help": "IRS tax form."
+            },
+            {
+              "name": "--parent",
+              "help": "Parent entity slug for subsidiaries or elimination books."
+            },
+            {
+              "name": "--ownership-bps",
+              "default": "10000",
+              "help": "Ownership percentage in basis points (10000 = 100%)."
+            },
+            {
+              "name": "--consolidation",
+              "help": "Consolidation method (full, equity, none)."
+            },
+            {
+              "name": "--currency",
+              "default": "USD",
+              "help": "ISO-4217 functional currency."
+            },
+            {
+              "name": "--fy-start-month",
+              "default": "1",
+              "help": "Fiscal year start month (1..12)."
+            },
+            {
+              "name": "--basis",
+              "enum": [
+                "cash",
+                "accrual"
+              ],
+              "default": "cash",
+              "help": "Default reporting basis."
+            },
+            {
+              "name": "--timezone",
+              "default": "America/Chicago",
+              "help": "IANA timezone."
+            },
+            {
+              "name": "--seed-chart",
+              "default": "true",
+              "help": "Seed a default US GAAP / IRS starter Chart of Accounts."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "slug",
+              "required": true,
+              "help": "Entity slug (e.g., example-studio, example-holdings, example-services)."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List all entities.",
+          "dry_run": true
+        },
+        {
+          "name": "show",
+          "help": "Show details for one entity.",
+          "dry_run": true,
+          "positionals": [
+            {
+              "name": "slug",
+              "required": false,
+              "help": "Entity slug (defaults to --entity / profile)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "account",
+      "help": "Manage Chart of Accounts and IRS/GAAP tax line mappings.",
+      "subcommands": [
+        {
+          "name": "create",
+          "help": "Add an account to an entity's Chart of Accounts.",
+          "flags": [
+            {
+              "name": "--name",
+              "required": true,
+              "help": "Account display name."
+            },
+            {
+              "name": "--type",
+              "required": true,
+              "enum": [
+                "asset",
+                "liability",
+                "equity",
+                "revenue",
+                "expense"
+              ],
+              "help": "Account type."
+            },
+            {
+              "name": "--sub-type",
+              "default": "other",
+              "help": "Account sub-type."
+            },
+            {
+              "name": "--currency",
+              "help": "ISO-4217 currency (defaults to entity functional currency)."
+            },
+            {
+              "name": "--control",
+              "help": "Mark as subledger control account."
+            },
+            {
+              "name": "--tax-line",
+              "help": "Optional IRS/GAAP tax line code."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "code",
+              "required": true,
+              "help": "Account code (e.g., 6150)."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List Chart of Accounts for an entity.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--include-inactive",
+              "help": "Include archived accounts."
+            }
+          ]
+        },
+        {
+          "name": "tax-map",
+          "help": "Assign or clear an IRS/GAAP tax line code.",
+          "flags": [
+            {
+              "name": "--tax-line",
+              "help": "IRS/GAAP tax line code (empty to clear)."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "code",
+              "required": true,
+              "help": "Account code."
+            }
+          ]
+        },
+        {
+          "name": "archive",
+          "help": "Archive a non-system account.",
+          "positionals": [
+            {
+              "name": "code",
+              "required": true,
+              "help": "Account code to archive."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dimension",
+      "help": "Manage analytical reporting dimensions (class, department, project).",
+      "subcommands": [
+        {
+          "name": "create",
+          "help": "Create a dimension axis.",
+          "flags": [
+            {
+              "name": "--name",
+              "required": true,
+              "help": "Dimension display name."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "slug",
+              "required": true,
+              "help": "Dimension slug (e.g., class, department)."
+            }
+          ]
+        },
+        {
+          "name": "add-value",
+          "help": "Add a value to a dimension.",
+          "flags": [
+            {
+              "name": "--name",
+              "help": "Human-readable display name."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "dimension",
+              "required": true,
+              "help": "Dimension slug."
+            },
+            {
+              "name": "code",
+              "required": true,
+              "help": "Value code slug (e.g., retail, west)."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List dimensions and values.",
+          "dry_run": true
+        }
+      ]
+    },
+    {
+      "name": "entry",
+      "help": "Preview, post, inspect, reverse, and pair double-entry journal entries.",
+      "subcommands": [
+        {
+          "name": "preview",
+          "help": "Validate and preview a journal entry without writing.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--file",
+              "short": "-f",
+              "help": "Read PostEntryInput JSON from file path or '-' for stdin."
+            },
+            {
+              "name": "--date",
+              "help": "Entry date YYYY-MM-DD."
+            },
+            {
+              "name": "--desc",
+              "help": "Entry description."
+            },
+            {
+              "name": "--ref",
+              "help": "External reference number."
+            },
+            {
+              "name": "--memo",
+              "help": "Optional memo."
+            },
+            {
+              "name": "--adjusting",
+              "help": "Mark as a CPA adjusting journal entry (is_adjusting=true)."
+            },
+            {
+              "name": "--idempotency-key",
+              "help": "Idempotency key for safe retries."
+            },
+            {
+              "name": "--debit",
+              "short": "-d",
+              "help": "Debit line: CODE:AMOUNT[:CCY[@FXRATE]] (repeatable)."
+            },
+            {
+              "name": "--credit",
+              "short": "-c",
+              "help": "Credit line: CODE:AMOUNT[:CCY[@FXRATE]] (repeatable)."
+            }
+          ]
+        },
+        {
+          "name": "post",
+          "help": "Post an immutable, balanced double-entry journal entry.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--file",
+              "short": "-f",
+              "help": "Read PostEntryInput JSON from file path or '-' for stdin."
+            },
+            {
+              "name": "--date",
+              "help": "Entry date YYYY-MM-DD."
+            },
+            {
+              "name": "--desc",
+              "help": "Entry description."
+            },
+            {
+              "name": "--ref",
+              "help": "External reference number."
+            },
+            {
+              "name": "--memo",
+              "help": "Optional memo."
+            },
+            {
+              "name": "--adjusting",
+              "help": "Mark as a CPA adjusting journal entry (is_adjusting=true)."
+            },
+            {
+              "name": "--idempotency-key",
+              "help": "Idempotency key for safe retries."
+            },
+            {
+              "name": "--debit",
+              "short": "-d",
+              "help": "Debit line: CODE:AMOUNT[:CCY[@FXRATE]] (repeatable)."
+            },
+            {
+              "name": "--credit",
+              "short": "-c",
+              "help": "Credit line: CODE:AMOUNT[:CCY[@FXRATE]] (repeatable)."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List posted journal entries.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--from",
+              "help": "Start date YYYY-MM-DD (inclusive)."
+            },
+            {
+              "name": "--to",
+              "help": "End date YYYY-MM-DD (inclusive)."
+            },
+            {
+              "name": "--limit",
+              "default": "50",
+              "help": "Maximum entries to return."
+            }
+          ]
+        },
+        {
+          "name": "show",
+          "help": "Show one journal entry with all lines.",
+          "dry_run": true,
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Journal entry ULID."
+            }
+          ]
+        },
+        {
+          "name": "reverse",
+          "help": "Append a reversing journal entry.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--date",
+              "help": "Reversal date YYYY-MM-DD (defaults to original entry date)."
+            },
+            {
+              "name": "--reason",
+              "help": "Reason for reversal."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Journal entry ULID to reverse."
+            }
+          ]
+        },
+        {
+          "name": "intercompany",
+          "help": "Atomically post paired intercompany entries across two entities.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--file",
+              "short": "-f",
+              "help": "Read IntercompanyInput JSON from file path or '-' for stdin."
+            },
+            {
+              "name": "--from-entity",
+              "help": "Source entity slug."
+            },
+            {
+              "name": "--to-entity",
+              "help": "Counterparty entity slug."
+            },
+            {
+              "name": "--date",
+              "help": "Entry date YYYY-MM-DD."
+            },
+            {
+              "name": "--desc",
+              "help": "Description."
+            },
+            {
+              "name": "--ref",
+              "help": "Reference."
+            },
+            {
+              "name": "--from-debit",
+              "help": "Source entity debit line (CODE:AMOUNT)."
+            },
+            {
+              "name": "--from-credit",
+              "help": "Source entity credit line (CODE:AMOUNT)."
+            },
+            {
+              "name": "--to-debit",
+              "help": "Target entity debit line (CODE:AMOUNT)."
+            },
+            {
+              "name": "--to-credit",
+              "help": "Target entity credit line (CODE:AMOUNT)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "proposal",
+      "help": "Submit and review staged journal entry proposals (enforces no-self-approval).",
+      "subcommands": [
+        {
+          "name": "create",
+          "help": "Stage a balanced journal entry proposal for separate review.",
+          "flags": [
+            {
+              "name": "--file",
+              "short": "-f",
+              "help": "Read PostEntryInput JSON from file path or '-' for stdin."
+            },
+            {
+              "name": "--date",
+              "help": "Entry date YYYY-MM-DD."
+            },
+            {
+              "name": "--desc",
+              "help": "Entry description."
+            },
+            {
+              "name": "--ref",
+              "help": "External reference number."
+            },
+            {
+              "name": "--memo",
+              "help": "Optional memo."
+            },
+            {
+              "name": "--adjusting",
+              "help": "Mark as a CPA adjusting journal entry (is_adjusting=true)."
+            },
+            {
+              "name": "--idempotency-key",
+              "help": "Idempotency key for safe retries."
+            },
+            {
+              "name": "--debit",
+              "short": "-d",
+              "help": "Debit line: CODE:AMOUNT[:CCY[@FXRATE]] (repeatable)."
+            },
+            {
+              "name": "--credit",
+              "short": "-c",
+              "help": "Credit line: CODE:AMOUNT[:CCY[@FXRATE]] (repeatable)."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List proposals for an entity.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--status",
+              "help": "Filter by pending, approved, or rejected."
+            }
+          ]
+        },
+        {
+          "name": "approve",
+          "help": "Approve a pending proposal and post its entry.",
+          "flags": [
+            {
+              "name": "--note",
+              "help": "Optional approval note."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Proposal ULID."
+            }
+          ]
+        },
+        {
+          "name": "reject",
+          "help": "Reject a pending proposal.",
+          "flags": [
+            {
+              "name": "--note",
+              "help": "Rejection reason."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Proposal ULID."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "attach",
+      "help": "Upload, link, list, and download content-addressed receipts and statements.",
+      "subcommands": [
+        {
+          "name": "upload",
+          "help": "Upload a file into content-addressed blob storage.",
+          "flags": [
+            {
+              "name": "--mime",
+              "help": "Optional MIME type override."
+            },
+            {
+              "name": "--extracted-text",
+              "help": "Optional OCR text."
+            },
+            {
+              "name": "--link",
+              "help": "Optional link target as TYPE:ID (e.g., journal_entry:01J...)."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "file",
+              "required": true,
+              "help": "Path to receipt PDF, image, CSV, or OFX file."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List attachments (--unlinked for receipt inbox).",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--unlinked",
+              "help": "Only show unlinked attachments (receipt inbox)."
+            }
+          ]
+        },
+        {
+          "name": "download",
+          "help": "Download an attachment blob to disk.",
+          "flags": [
+            {
+              "name": "--out",
+              "short": "-o",
+              "required": true,
+              "help": "Destination output file path."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Attachment ULID."
+            }
+          ]
+        },
+        {
+          "name": "link",
+          "help": "Link an attachment to a ledger resource.",
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Attachment ULID."
+            },
+            {
+              "name": "target-type",
+              "required": true,
+              "help": "Target type (journal_entry, expense_claim_line, reconciliation, ...)."
+            },
+            {
+              "name": "target-id",
+              "required": true,
+              "help": "Target ULID."
+            }
+          ]
+        },
+        {
+          "name": "unlink",
+          "help": "Unlink an attachment from a ledger resource.",
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Attachment ULID."
+            },
+            {
+              "name": "target-type",
+              "required": true,
+              "help": "Target type."
+            },
+            {
+              "name": "target-id",
+              "required": true,
+              "help": "Target ULID."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "source",
+      "help": "Manage and sync bank, card, processor, and payroll connections.",
+      "subcommands": [
+        {
+          "name": "add",
+          "help": "Register a bank, card, processor, or statement source.",
+          "flags": [
+            {
+              "name": "--name",
+              "required": true,
+              "help": "Unique source name (e.g., mercury-checking)."
+            },
+            {
+              "name": "--adapter",
+              "required": true,
+              "enum": [
+                "mercury",
+                "stripe",
+                "plaid",
+                "simplefin",
+                "ofxcsv",
+                "rippling",
+                "gusto",
+                "qbo",
+                "brex",
+                "airwallex",
+                "manual"
+              ],
+              "help": "Adapter type."
+            },
+            {
+              "name": "--account",
+              "help": "Mapped ledger account code (e.g., 1000)."
+            },
+            {
+              "name": "--external-id",
+              "help": "External provider account ID."
+            },
+            {
+              "name": "--institution",
+              "help": "Institution name (used for duplicate-connection guard)."
+            },
+            {
+              "name": "--mask",
+              "help": "Last 4 digits mask (used for duplicate-connection guard)."
+            },
+            {
+              "name": "--credentials-json",
+              "help": "JSON credentials to encrypt at rest via BOOKS_MASTER_KEY."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List configured sources.",
+          "dry_run": true
+        },
+        {
+          "name": "sync",
+          "help": "Pull live transactions from a configured bank, card, processor, or payroll source.",
+          "flags": [
+            {
+              "name": "--start-date",
+              "help": "Optional start date YYYY-MM-DD."
+            },
+            {
+              "name": "--end-date",
+              "help": "Optional end date YYYY-MM-DD."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "source",
+              "required": true,
+              "help": "Source ULID or name."
+            }
+          ]
+        },
+        {
+          "name": "connect",
+          "help": "Interactive/token onboarding for Plaid BYOK and SimpleFIN Bridge.",
+          "subcommands": [
+            {
+              "name": "plaid",
+              "help": "Connect a bank via Plaid BYOK using a temporary local Link page.",
+              "flags": [
+                {
+                  "name": "--name",
+                  "required": true,
+                  "help": "Unique source name (e.g., business-card)."
+                },
+                {
+                  "name": "--account",
+                  "required": true,
+                  "help": "Target ledger account code (e.g., 2100)."
+                },
+                {
+                  "name": "--env",
+                  "enum": [
+                    "sandbox",
+                    "production"
+                  ],
+                  "default": "production",
+                  "help": "Plaid environment."
+                },
+                {
+                  "name": "--client-id",
+                  "required": true,
+                  "env": [
+                    "PLAID_CLIENT_ID"
+                  ],
+                  "help": "Plaid Client ID."
+                },
+                {
+                  "name": "--secret",
+                  "required": true,
+                  "env": [
+                    "PLAID_SECRET"
+                  ],
+                  "help": "Plaid Secret."
+                },
+                {
+                  "name": "--timeout",
+                  "default": "300",
+                  "help": "Seconds to wait for Link completion."
+                }
+              ]
+            },
+            {
+              "name": "simple-fin",
+              "help": "Claim a SimpleFIN setup token and store the encrypted access URL.",
+              "flags": [
+                {
+                  "name": "--name",
+                  "required": true,
+                  "help": "Unique source name."
+                },
+                {
+                  "name": "--account",
+                  "required": true,
+                  "help": "Target ledger account code."
+                },
+                {
+                  "name": "--setup-token",
+                  "required": true,
+                  "help": "Base64 SimpleFIN setup token."
+                },
+                {
+                  "name": "--external-id",
+                  "help": "Optional SimpleFIN account ID filter."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "rule",
+      "help": "Manage deterministic categorization rules.",
+      "subcommands": [
+        {
+          "name": "create",
+          "help": "Create a deterministic categorization rule.",
+          "flags": [
+            {
+              "name": "--name",
+              "required": true,
+              "help": "Rule name."
+            },
+            {
+              "name": "--priority",
+              "default": "100",
+              "help": "Evaluation priority (lower runs first)."
+            },
+            {
+              "name": "--match-counterparty",
+              "help": "Case-insensitive regex against counterparty name."
+            },
+            {
+              "name": "--match-memo",
+              "help": "Case-insensitive regex against memo."
+            },
+            {
+              "name": "--direction",
+              "enum": [
+                "any",
+                "inflow",
+                "outflow"
+              ],
+              "default": "any",
+              "help": "Cashflow direction filter."
+            },
+            {
+              "name": "--account",
+              "required": true,
+              "help": "Target offset account code (e.g., 6100)."
+            },
+            {
+              "name": "--fee-account",
+              "help": "Optional processor fee account code (e.g., 5100)."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List active categorization rules.",
+          "dry_run": true
+        }
+      ]
+    },
+    {
+      "name": "queue",
+      "help": "Review, post, match, or ignore staged bank/card transactions.",
+      "subcommands": [
+        {
+          "name": "list",
+          "help": "List staged transactions.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--status",
+              "help": "Filter by pending, unmatched, matched, posted, or ignored."
+            },
+            {
+              "name": "--limit",
+              "default": "100",
+              "help": "Max rows."
+            }
+          ]
+        },
+        {
+          "name": "post",
+          "help": "Post a settled staged transaction to the ledger.",
+          "flags": [
+            {
+              "name": "--account",
+              "help": "Target offset account code (defaults to rule suggestion)."
+            },
+            {
+              "name": "--fee-account",
+              "help": "Optional fee account code (default 5100)."
+            },
+            {
+              "name": "--memo",
+              "help": "Optional entry description override."
+            },
+            {
+              "name": "--fx-rate",
+              "help": "Optional FX rate if foreign currency."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Staged transaction ULID."
+            }
+          ]
+        },
+        {
+          "name": "match",
+          "help": "Match a staged transaction to an existing journal entry.",
+          "flags": [
+            {
+              "name": "--entry",
+              "required": true,
+              "help": "Existing posted journal entry ULID."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Staged transaction ULID."
+            }
+          ]
+        },
+        {
+          "name": "ignore",
+          "help": "Ignore a duplicate or non-ledger staged transaction.",
+          "flags": [
+            {
+              "name": "--reason",
+              "help": "Reason for ignoring."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Staged transaction ULID."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reconcile",
+      "help": "Start, finalize ($0.00 variance), and audit statement reconciliations.",
+      "subcommands": [
+        {
+          "name": "start",
+          "help": "Start a draft statement reconciliation.",
+          "flags": [
+            {
+              "name": "--account",
+              "required": true,
+              "help": "Account code (e.g., 1000)."
+            },
+            {
+              "name": "--start-date",
+              "required": true,
+              "help": "Statement start YYYY-MM-DD."
+            },
+            {
+              "name": "--end-date",
+              "required": true,
+              "help": "Statement end YYYY-MM-DD."
+            },
+            {
+              "name": "--opening",
+              "required": true,
+              "help": "Statement opening balance."
+            },
+            {
+              "name": "--ending",
+              "required": true,
+              "help": "Statement ending balance."
+            },
+            {
+              "name": "--attachment",
+              "help": "Optional statement PDF attachment ULID."
+            }
+          ]
+        },
+        {
+          "name": "finalize",
+          "help": "Clear lines and finalize ($0.00 variance enforced).",
+          "flags": [
+            {
+              "name": "--line",
+              "help": "Journal line ULIDs to clear (repeatable or comma-separated)."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Reconciliation ULID."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List reconciliations.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--account",
+              "help": "Optional account code filter."
+            }
+          ]
+        },
+        {
+          "name": "coverage",
+          "help": "Check statement coverage continuity across a date range.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--account",
+              "required": true,
+              "help": "Account code."
+            },
+            {
+              "name": "--from",
+              "required": true,
+              "help": "Coverage start YYYY-MM-DD."
+            },
+            {
+              "name": "--to",
+              "required": true,
+              "help": "Coverage end YYYY-MM-DD."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "claim",
+      "help": "Create, substantiate, approve, and settle multi-currency reimbursement claims.",
+      "subcommands": [
+        {
+          "name": "create",
+          "help": "Start a draft reimbursement voucher.",
+          "flags": [
+            {
+              "name": "--claimant",
+              "required": true,
+              "help": "Person being reimbursed."
+            },
+            {
+              "name": "--title",
+              "required": true,
+              "help": "Claim title (e.g., Dec 2026 Personal Card Reimbursements)."
+            },
+            {
+              "name": "--date",
+              "help": "Claim date YYYY-MM-DD."
+            }
+          ]
+        },
+        {
+          "name": "add-line",
+          "help": "Add a substantiated receipt line (supports foreign FX + \u003e=$2,500 flag).",
+          "flags": [
+            {
+              "name": "--date",
+              "required": true,
+              "help": "Expense date YYYY-MM-DD."
+            },
+            {
+              "name": "--merchant",
+              "required": true,
+              "help": "Merchant name."
+            },
+            {
+              "name": "--account",
+              "required": true,
+              "help": "Expense or Fixed Asset account code."
+            },
+            {
+              "name": "--amount",
+              "required": true,
+              "help": "Native receipt amount."
+            },
+            {
+              "name": "--currency",
+              "help": "Native ISO-4217 currency (defaults to entity functional currency)."
+            },
+            {
+              "name": "--fx-rate",
+              "help": "Spot FX rate (required for foreign currencies)."
+            },
+            {
+              "name": "--purpose",
+              "required": true,
+              "help": "IRS substantiation business purpose."
+            },
+            {
+              "name": "--attendees",
+              "help": "Attendees or trip metadata (travel/meals)."
+            },
+            {
+              "name": "--payment-method",
+              "help": "Personal card used (e.g., Personal Visa, Apple Card)."
+            },
+            {
+              "name": "--attachment",
+              "help": "Receipt attachment ULID."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "claim-id",
+              "required": true,
+              "help": "Expense claim ULID."
+            }
+          ]
+        },
+        {
+          "name": "submit",
+          "help": "Submit a draft claim.",
+          "positionals": [
+            {
+              "name": "claim-id",
+              "required": true,
+              "help": "Expense claim ULID."
+            }
+          ]
+        },
+        {
+          "name": "approve",
+          "help": "Approve a submitted claim and post its accrual journal entry.",
+          "flags": [
+            {
+              "name": "--payable-account",
+              "default": "2200",
+              "help": "Reimbursements Payable account code."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "claim-id",
+              "required": true,
+              "help": "Expense claim ULID."
+            }
+          ]
+        },
+        {
+          "name": "settle",
+          "help": "Settle an approved claim from a bank account.",
+          "flags": [
+            {
+              "name": "--bank-account",
+              "default": "1000",
+              "help": "Bank account code paying the reimbursement."
+            },
+            {
+              "name": "--payable-account",
+              "default": "2200",
+              "help": "Reimbursements Payable account code."
+            },
+            {
+              "name": "--date",
+              "help": "Settlement date YYYY-MM-DD."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "claim-id",
+              "required": true,
+              "help": "Expense claim ULID."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List expense claims.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--status",
+              "help": "Filter by draft, submitted, approved, or settled."
+            }
+          ]
+        },
+        {
+          "name": "show",
+          "help": "Show claim header and receipt lines.",
+          "dry_run": true,
+          "positionals": [
+            {
+              "name": "claim-id",
+              "required": true,
+              "help": "Expense claim ULID."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "counterparty",
+      "help": "Manage unified Customers, Vendors (with encrypted TINs), Owners, and Employees.",
+      "subcommands": [
+        {
+          "name": "create",
+          "help": "Create a customer, vendor, owner, or employee.",
+          "flags": [
+            {
+              "name": "--name",
+              "required": true,
+              "help": "Display/legal name."
+            },
+            {
+              "name": "--email",
+              "help": "Contact email."
+            },
+            {
+              "name": "--customer",
+              "help": "Mark as customer."
+            },
+            {
+              "name": "--vendor",
+              "help": "Mark as vendor."
+            },
+            {
+              "name": "--owner",
+              "help": "Mark as owner."
+            },
+            {
+              "name": "--employee",
+              "help": "Mark as employee."
+            },
+            {
+              "name": "--currency",
+              "default": "USD",
+              "help": "Default currency."
+            },
+            {
+              "name": "--terms",
+              "default": "30",
+              "help": "Default payment terms in days."
+            },
+            {
+              "name": "--1099-eligible",
+              "help": "Track for US 1099-NEC/MISC reporting."
+            },
+            {
+              "name": "--tax-class",
+              "default": "other",
+              "help": "Tax classification (individual, llc_c, ccorp, etc.)."
+            },
+            {
+              "name": "--w9-status",
+              "help": "W-9 status (missing, requested, received, exempt)."
+            },
+            {
+              "name": "--tin",
+              "help": "Optional SSN/EIN (encrypted via BOOKS_MASTER_KEY at rest)."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "code",
+              "required": true,
+              "help": "Unique counterparty slug (e.g., acme-corp)."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List counterparties.",
+          "dry_run": true
+        },
+        {
+          "name": "reveal-tin",
+          "help": "Decrypt a vendor's TIN (owner/accountant only, audited).",
+          "positionals": [
+            {
+              "name": "code",
+              "required": true,
+              "help": "Counterparty slug."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "document",
+      "help": "Draft, issue, void, and list Estimates, Invoices, Credit Notes, Bills, and Vendor Credits.",
+      "subcommands": [
+        {
+          "name": "create",
+          "help": "Create a draft Estimate, Invoice, Credit Note, Bill, or Vendor Credit.",
+          "flags": [
+            {
+              "name": "--type",
+              "required": true,
+              "enum": [
+                "estimate",
+                "invoice",
+                "credit_note",
+                "bill",
+                "vendor_credit"
+              ],
+              "help": "Document type."
+            },
+            {
+              "name": "--number",
+              "help": "Optional custom document number."
+            },
+            {
+              "name": "--counterparty",
+              "required": true,
+              "help": "Counterparty slug."
+            },
+            {
+              "name": "--issue-date",
+              "required": true,
+              "help": "Issue date YYYY-MM-DD."
+            },
+            {
+              "name": "--due-date",
+              "help": "Due date YYYY-MM-DD."
+            },
+            {
+              "name": "--currency",
+              "help": "ISO-4217 currency."
+            },
+            {
+              "name": "--fx-rate",
+              "help": "Explicit FX rate for foreign currency documents."
+            },
+            {
+              "name": "--memo",
+              "help": "Optional memo."
+            },
+            {
+              "name": "--line",
+              "required": true,
+              "help": "Line as ACCT:AMOUNT:DESCRIPTION (repeatable)."
+            }
+          ]
+        },
+        {
+          "name": "issue",
+          "help": "Issue a draft document and post its GL journal entry.",
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Document ULID or number."
+            }
+          ]
+        },
+        {
+          "name": "void",
+          "help": "Void an issued document via immutable reversal.",
+          "flags": [
+            {
+              "name": "--reason",
+              "help": "Reason for voiding."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Document ULID or number."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List commercial documents.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--type",
+              "help": "Filter by estimate, invoice, credit_note, bill, or vendor_credit."
+            },
+            {
+              "name": "--status",
+              "help": "Filter by draft, issued, partial, paid, or void."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "payment",
+      "help": "Record customer receipts and vendor disbursements with AR/AP allocations and FX gain/loss.",
+      "subcommands": [
+        {
+          "name": "record",
+          "help": "Record a payment and allocate against open AR/AP documents.",
+          "flags": [
+            {
+              "name": "--direction",
+              "required": true,
+              "enum": [
+                "inflow",
+                "outflow"
+              ],
+              "help": "inflow (AR receipt) or outflow (AP payout)."
+            },
+            {
+              "name": "--counterparty",
+              "required": true,
+              "help": "Counterparty slug."
+            },
+            {
+              "name": "--bank-account",
+              "default": "1000",
+              "help": "Bank/card ledger account code."
+            },
+            {
+              "name": "--date",
+              "required": true,
+              "help": "Payment date YYYY-MM-DD."
+            },
+            {
+              "name": "--method",
+              "enum": [
+                "ach",
+                "wire",
+                "check",
+                "card",
+                "stripe",
+                "paypal",
+                "airwallex",
+                "cash"
+              ],
+              "default": "ach",
+              "help": "Payment method (drives IRC §6050W 1099 exclusion)."
+            },
+            {
+              "name": "--currency",
+              "help": "Payment currency."
+            },
+            {
+              "name": "--amount",
+              "required": true,
+              "help": "Payment amount."
+            },
+            {
+              "name": "--fx-rate",
+              "help": "Settlement FX rate for foreign currency payments."
+            },
+            {
+              "name": "--ref",
+              "help": "External reference."
+            },
+            {
+              "name": "--memo",
+              "help": "Optional memo."
+            },
+            {
+              "name": "--allocate",
+              "help": "Allocation as DOC_ID_OR_NUM:AMOUNT (repeatable)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "schedule",
+      "help": "Manage prepaid amortization, monthly rev-rec, depreciation, and recurring schedules.",
+      "subcommands": [
+        {
+          "name": "create",
+          "help": "Create a deterministic amortization, rev-rec, depreciation, or recurring schedule.",
+          "flags": [
+            {
+              "name": "--name",
+              "required": true,
+              "help": "Schedule display name."
+            },
+            {
+              "name": "--kind",
+              "required": true,
+              "enum": [
+                "prepaid",
+                "rev_rec",
+                "depreciation",
+                "recurring"
+              ],
+              "help": "Schedule kind."
+            },
+            {
+              "name": "--debit-account",
+              "required": true,
+              "help": "Account code to debit each period."
+            },
+            {
+              "name": "--credit-account",
+              "required": true,
+              "help": "Account code to credit each period."
+            },
+            {
+              "name": "--currency",
+              "help": "ISO-4217 currency."
+            },
+            {
+              "name": "--total",
+              "required": true,
+              "help": "Total amount across all periods (or per-period amount for recurring)."
+            },
+            {
+              "name": "--periods",
+              "required": true,
+              "help": "Total number of periods."
+            },
+            {
+              "name": "--start-date",
+              "required": true,
+              "help": "Schedule start date YYYY-MM-DD."
+            },
+            {
+              "name": "--memo",
+              "help": "Optional memo."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List schedules.",
+          "dry_run": true
+        },
+        {
+          "name": "run",
+          "help": "Run one idempotent period posting for a schedule.",
+          "flags": [
+            {
+              "name": "--period",
+              "required": true,
+              "help": "Idempotent period key (e.g., 2026-01)."
+            },
+            {
+              "name": "--date",
+              "required": true,
+              "help": "Journal entry posting date YYYY-MM-DD."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Schedule ULID."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "fx",
+      "help": "Run period-end auto-reversing unrealized FX revaluations.",
+      "subcommands": [
+        {
+          "name": "revalue",
+          "help": "Revalue a foreign-currency account at period-end spot rate with auto-reversal.",
+          "flags": [
+            {
+              "name": "--account",
+              "required": true,
+              "help": "Foreign-currency account code."
+            },
+            {
+              "name": "--as-of",
+              "required": true,
+              "help": "Period-end date YYYY-MM-DD."
+            },
+            {
+              "name": "--rate",
+              "required": true,
+              "help": "Closing spot FX rate (account currency -\u003e functional currency)."
+            },
+            {
+              "name": "--gain-loss-account",
+              "default": "7110",
+              "help": "Unrealized FX Gain/Loss account code."
+            },
+            {
+              "name": "--auto-reverse",
+              "default": "true",
+              "help": "Automatically reverse on the next day."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "export",
+      "help": "Export verified CPA Tax-Preparer ZIP packets.",
+      "subcommands": [
+        {
+          "name": "cpa-packet",
+          "help": "Export a verified CPA Tax-Preparer ZIP packet.",
+          "flags": [
+            {
+              "name": "--year",
+              "required": true,
+              "help": "Tax year (e.g., 2026)."
+            },
+            {
+              "name": "--out",
+              "short": "-o",
+              "required": true,
+              "help": "Destination .zip file path."
+            },
+            {
+              "name": "--basis",
+              "help": "Optional accounting basis override (accrual or cash)."
+            },
+            {
+              "name": "--override",
+              "help": "Export even if pre-export sanity-check fails (recorded on cover sheet)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "import",
+      "help": "Import QuickBooks Online books, OFX/CSV bank statements, and payroll runs.",
+      "subcommands": [
+        {
+          "name": "statement",
+          "help": "Import an OFX, QFX, QBO, or CSV bank/card statement into the review queue.",
+          "flags": [
+            {
+              "name": "--source",
+              "required": true,
+              "help": "Source ID or name (create with 'books source add')."
+            },
+            {
+              "name": "--currency",
+              "default": "USD",
+              "help": "Default currency when statement omits currency."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "file",
+              "required": true,
+              "help": "Path to .ofx, .qfx, .qbo, or .csv statement file."
+            }
+          ]
+        },
+        {
+          "name": "qbo",
+          "help": "Import QuickBooks Online CoA, dimensions, entries, and run Trial Balance tie-out.",
+          "flags": [
+            {
+              "name": "--from-cli",
+              "help": "Pull read-only data from your authenticated local 'qbo' CLI."
+            },
+            {
+              "name": "--dir",
+              "help": "Directory containing exported QBO JSON files."
+            },
+            {
+              "name": "--realm",
+              "help": "QBO Realm / Company ID (optional with --from-cli; falls back to QBO_COMPANY_ID)."
+            },
+            {
+              "name": "--start-date",
+              "help": "Optional transaction start date filter YYYY-MM-DD (for --from-cli)."
+            },
+            {
+              "name": "--end-date",
+              "help": "Trial Balance tie-out \u0026 transaction cutoff date YYYY-MM-DD."
+            },
+            {
+              "name": "--max-per-object",
+              "default": "0",
+              "help": "Optional cap per QBO object type (0 = paginate all records)."
+            },
+            {
+              "name": "--skip-tie-out",
+              "help": "Skip automatic QBO Trial Balance tie-out check after import."
+            },
+            {
+              "name": "--sandbox",
+              "help": "Use QBO sandbox with --from-cli."
+            }
+          ]
+        },
+        {
+          "name": "payroll",
+          "help": "Import payroll runs (JSON file or Gusto CLI) as balanced payroll journal entries.",
+          "flags": [
+            {
+              "name": "--file",
+              "short": "-f",
+              "help": "JSON file containing []PayrollRun."
+            },
+            {
+              "name": "--from-gusto-cli",
+              "help": "Pull processed payroll runs from local 'gusto' CLI."
+            },
+            {
+              "name": "--company-id",
+              "help": "Optional Gusto company ID."
+            },
+            {
+              "name": "--start-date",
+              "help": "Optional start date YYYY-MM-DD."
+            },
+            {
+              "name": "--wages-account",
+              "default": "6400"
+            },
+            {
+              "name": "--tax-expense-account",
+              "default": "6410"
+            },
+            {
+              "name": "--tax-payable-account",
+              "default": "2400"
+            },
+            {
+              "name": "--net-pay-account",
+              "default": "2450"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "period",
+      "help": "Lock (soft_close / hard_close) and reopen accounting periods.",
+      "subcommands": [
+        {
+          "name": "lock",
+          "help": "Lock an accounting period through a cutoff date.",
+          "flags": [
+            {
+              "name": "--through",
+              "required": true,
+              "help": "Lock cutoff date YYYY-MM-DD (inclusive)."
+            },
+            {
+              "name": "--mode",
+              "enum": [
+                "soft_close",
+                "hard_close"
+              ],
+              "default": "soft_close",
+              "help": "Lock strictness."
+            },
+            {
+              "name": "--reason",
+              "help": "Audit reason for closing the period."
+            }
+          ]
+        },
+        {
+          "name": "reopen",
+          "help": "Reopen a locked period (owner-only, audited).",
+          "flags": [
+            {
+              "name": "--reason",
+              "required": true,
+              "help": "Mandatory audit reason for reopening."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Period lock ULID."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List period locks for an entity.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--active-only",
+              "help": "Only show active (non-reopened) locks."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "report",
+      "help": "Run deterministic standalone financial reports.",
+      "subcommands": [
+        {
+          "name": "trial-balance",
+          "help": "Compute deterministic point-in-time Trial Balance.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--as-of",
+              "help": "Cutoff date YYYY-MM-DD (defaults to today UTC)."
+            },
+            {
+              "name": "--exclude-adjusting",
+              "help": "Exclude CPA adjusting journal entries (is_adjusting=true)."
+            }
+          ]
+        },
+        {
+          "name": "pnl",
+          "help": "Compute Accrual or Cash Basis Profit \u0026 Loss statement.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--from",
+              "required": true,
+              "help": "Start date YYYY-MM-DD."
+            },
+            {
+              "name": "--to",
+              "required": true,
+              "help": "End date YYYY-MM-DD."
+            },
+            {
+              "name": "--basis",
+              "help": "accrual or cash (defaults to entity default_basis)."
+            },
+            {
+              "name": "--exclude-adjusting",
+              "help": "Exclude CPA adjusting journal entries."
+            }
+          ]
+        },
+        {
+          "name": "balance-sheet",
+          "help": "Compute point-in-time Balance Sheet.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--as-of",
+              "help": "Cutoff date YYYY-MM-DD."
+            }
+          ]
+        },
+        {
+          "name": "cash-flow",
+          "help": "Compute indirect-method Statement of Cash Flows.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--from",
+              "required": true,
+              "help": "Start date YYYY-MM-DD."
+            },
+            {
+              "name": "--to",
+              "required": true,
+              "help": "End date YYYY-MM-DD."
+            }
+          ]
+        },
+        {
+          "name": "gl",
+          "help": "Show chronological General Ledger detail with running balances.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--from",
+              "help": "Start date YYYY-MM-DD."
+            },
+            {
+              "name": "--to",
+              "help": "End date YYYY-MM-DD."
+            },
+            {
+              "name": "--account",
+              "help": "Optional account code filter."
+            }
+          ]
+        },
+        {
+          "name": "aging",
+          "help": "Show point-in-time AR or AP Aging buckets.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--side",
+              "enum": [
+                "ar",
+                "ap"
+              ],
+              "default": "ar",
+              "help": "ar or ap."
+            },
+            {
+              "name": "--as-of",
+              "help": "Cutoff date YYYY-MM-DD."
+            }
+          ]
+        },
+        {
+          "name": "1099",
+          "help": "Compute tax-year-versioned 1099-NEC/MISC vendor summary.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--year",
+              "required": true,
+              "help": "Tax year (e.g., 2025 or 2026)."
+            }
+          ]
+        },
+        {
+          "name": "sanity-check",
+          "help": "Run pre-export CPA readiness tie-out checks.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--year",
+              "required": true,
+              "help": "Tax year."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "group",
+      "help": "Run ASC 810 multi-entity consolidated reports with eliminations.",
+      "subcommands": [
+        {
+          "name": "trial-balance",
+          "help": "Compute 4-column ASC 810 consolidating Trial Balance.",
+          "dry_run": true,
+          "flags": [
+            {
+              "name": "--parent",
+              "required": true,
+              "help": "Parent entity slug (e.g., example-holdings)."
+            },
+            {
+              "name": "--as-of",
+              "help": "Cutoff date YYYY-MM-DD (defaults to today UTC)."
+            },
+            {
+              "name": "--eliminate",
+              "default": "true",
+              "help": "Apply ASC 810 intra-group intercompany and elimination book adjustments."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "token",
+      "help": "Issue, list, and revoke scoped RBAC API bearer tokens.",
+      "subcommands": [
+        {
+          "name": "create",
+          "help": "Issue a scoped API bearer token (secret shown once).",
+          "flags": [
+            {
+              "name": "--label",
+              "required": true,
+              "help": "Human-readable label for the token."
+            },
+            {
+              "name": "--role",
+              "required": true,
+              "enum": [
+                "owner",
+                "accountant",
+                "bookkeeper",
+                "agent_proposer",
+                "read_only"
+              ],
+              "help": "RBAC role."
+            },
+            {
+              "name": "--pack",
+              "enum": [
+                "all",
+                "tax-preparation",
+                "bank-sync",
+                "ar-automation",
+                "reporting-only",
+                "receipt-intake"
+              ],
+              "default": "all",
+              "help": "Capability pack."
+            },
+            {
+              "name": "--entities",
+              "help": "Optional entity slug allowlist (empty = all entities)."
+            },
+            {
+              "name": "--expires-at",
+              "help": "Optional RFC3339 UTC expiry timestamp."
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "List issued API tokens (metadata only).",
+          "dry_run": true
+        },
+        {
+          "name": "revoke",
+          "help": "Revoke an API token immediately.",
+          "positionals": [
+            {
+              "name": "id",
+              "required": true,
+              "help": "Token ULID to revoke."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "verify",
+      "help": "Verify SHA-256 audit hash chain, posted entry balances, and intercompany pairs.",
+      "dry_run": true
+    },
+    {
+      "name": "audit-log",
+      "help": "Inspect the tamper-evident SHA-256 hash-chained audit trail.",
+      "dry_run": true,
+      "flags": [
+        {
+          "name": "--limit",
+          "default": "50",
+          "help": "Maximum audit events to show."
+        }
+      ]
+    },
+    {
+      "name": "serve",
+      "help": "Start the OpenAPI 3.1 HTTP REST + Streamable HTTP MCP server.",
+      "flags": [
+        {
+          "name": "--bind",
+          "env": [
+            "BOOKS_BIND"
+          ],
+          "default": "127.0.0.1:8080",
+          "help": "Address and port to listen on."
+        },
+        {
+          "name": "--allow-local-owner",
+          "help": "Allow unauthenticated requests as local owner (localhost dev only)."
+        },
+        {
+          "name": "--enable-scheduler",
+          "env": [
+            "BOOKS_ENABLE_SCHEDULER"
+          ],
+          "help": "Run DB-leased background bank/payroll sync sweeps."
+        },
+        {
+          "name": "--sync-interval",
+          "default": "6h",
+          "help": "Background sync sweep interval when --enable-scheduler is set."
+        },
+        {
+          "name": "--ui-dir",
+          "env": [
+            "BOOKS_UI_DIR"
+          ],
+          "help": "Serve a custom static web UI directory instead of the embedded UI (PocketBase-style swap)."
+        },
+        {
+          "name": "--no-ui",
+          "env": [
+            "BOOKS_NO_UI"
+          ],
+          "help": "Disable the web UI completely (headless REST API + MCP only)."
+        },
+        {
+          "name": "--ui-css",
+          "env": [
+            "BOOKS_UI_CSS"
+          ],
+          "help": "Path to a custom CSS skin file served at /custom.css and linked into the built-in UI."
+        },
+        {
+          "name": "--cors-origin",
+          "env": [
+            "BOOKS_CORS_ORIGINS"
+          ],
+          "help": "Allowed CORS origins for externally hosted web UIs (comma-separated or repeatable)."
+        }
+      ]
+    },
+    {
+      "name": "mcp",
+      "help": "Run the standalone Model Context Protocol (2026-07-28) server (--stdio or --http).",
+      "subcommands": [
+        {
+          "name": "serve",
+          "help": "Start the OpenBooks MCP server (Streamable HTTP by default, or --stdio for local desktop clients).",
+          "flags": [
+            {
+              "name": "--stdio",
+              "help": "Serve MCP over stdin/stdout (thin local desktop transport)."
+            },
+            {
+              "name": "--bind",
+              "default": "127.0.0.1:8081",
+              "help": "HTTP bind address when --stdio is false."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "auth",
+      "help": "Inspect authentication status and active target/actor.",
+      "subcommands": [
+        {
+          "name": "status",
+          "help": "Show active profile, target mode (local DB vs remote server), key status, and actor permissions.",
+          "dry_run": true
+        },
+        {
+          "name": "backup-key",
+          "help": "Display a 1Password-ready OBK1 recovery code for your local encryption key."
+        },
+        {
+          "name": "restore-key",
+          "help": "Restore an OBK1 recovery code (or hex/base64 key) into OS Keychain on a new machine.",
+          "positionals": [
+            {
+              "name": "code",
+              "required": false,
+              "help": "OBK1 recovery code (or hex/base64 key). Reads from stdin if omitted."
+            }
+          ]
+        },
+        {
+          "name": "rotate-key",
+          "help": "Safely generate a new encryption key and atomically re-encrypt all bank tokens and TINs."
+        },
+        {
+          "name": "set-token",
+          "help": "Store a remote server bearer token in OS Keychain (never in config.toml).",
+          "flags": [
+            {
+              "name": "--bearer-token",
+              "required": true,
+              "help": "Bearer token secret (obk_live_...)."
+            }
+          ],
+          "positionals": [
+            {
+              "name": "profile",
+              "required": false,
+              "help": "Profile name (or 'default')."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "procedures",
+      "help": "Display canonical embedded accounting procedures (hard-rules, reconcile, close).",
+      "subcommands": [
+        {
+          "name": "list",
+          "help": "List embedded accounting procedure names.",
+          "dry_run": true
+        },
+        {
+          "name": "show",
+          "help": "Display one embedded procedure (hard-rules, reconcile, close).",
+          "dry_run": true,
+          "positionals": [
+            {
+              "name": "name",
+              "required": true,
+              "help": "Procedure name (hard-rules, reconcile, close)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "version",
+      "help": "Show binary version and build metadata.",
+      "dry_run": true
+    },
+    {
+      "name": "exit-codes",
+      "help": "List fixed semantic exit codes.",
+      "dry_run": true
+    },
+    {
+      "name": "schema",
+      "help": "Dump machine-readable CLI command and flag schema.",
+      "dry_run": true,
+      "positionals": [
+        {
+          "name": "command",
+          "required": false,
+          "help": "Optional command path to inspect (e.g. 'entry post')."
+        }
+      ]
+    }
+  ]
+}

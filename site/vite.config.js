@@ -1,8 +1,10 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
+import { docsPlugin } from './docs-src/plugin.js';
 
 export default defineConfig({
-  base: './',
+  base: '/',
+  plugins: [docsPlugin()],
   server: {
     fs: {
       allow: [resolve(__dirname, '..')],
@@ -11,11 +13,5 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    rollupOptions: {
-      input: {
-        main: resolve(__dirname, 'index.html'),
-        docs: resolve(__dirname, 'docs.html'),
-      },
-    },
   },
 });

@@ -1,0 +1,1959 @@
+{
+  "protocol": "2026-07-28",
+  "max_blob_bytes": 10485760,
+  "tools": [
+    {
+      "description": "Add a substantiated receipt line (supporting native foreign currency + spot FX and automatic \u003e=$2,500 IRS de minimis flagging).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "claim_id": {
+            "description": "Expense claim ULID",
+            "type": "string"
+          },
+          "entity": {
+            "description": "Entity slug",
+            "type": "string"
+          },
+          "line": {
+            "additionalProperties": false,
+            "properties": {
+              "account_code": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "string"
+              },
+              "attachment_id": {
+                "type": "string"
+              },
+              "attendees_or_trip": {
+                "type": "string"
+              },
+              "business_purpose": {
+                "type": "string"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "expense_date": {
+                "type": "string"
+              },
+              "fx_rate": {
+                "type": "string"
+              },
+              "fx_rate_date": {
+                "type": "string"
+              },
+              "fx_rate_source": {
+                "type": "string"
+              },
+              "merchant": {
+                "type": "string"
+              },
+              "payment_method": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "expense_date",
+              "merchant",
+              "account_code",
+              "amount",
+              "business_purpose"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "entity",
+          "claim_id",
+          "line"
+        ],
+        "type": "object"
+      },
+      "name": "add_expense_claim_line",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "account_code": {
+            "type": "string"
+          },
+          "attachment_id": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "attendees_or_trip": {
+            "type": "string"
+          },
+          "business_purpose": {
+            "type": "string"
+          },
+          "claim_id": {
+            "type": "string"
+          },
+          "de_minimis_flag": {
+            "type": "boolean"
+          },
+          "expense_date": {
+            "type": "string"
+          },
+          "functional": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "type": "string"
+              },
+              "amount_minor": {
+                "type": "integer"
+              },
+              "currency": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          },
+          "fx_rate": {
+            "type": "string"
+          },
+          "fx_rate_date": {
+            "type": "string"
+          },
+          "fx_rate_nanos": {
+            "type": "integer"
+          },
+          "fx_rate_source": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "line_no": {
+            "type": "integer"
+          },
+          "merchant": {
+            "type": "string"
+          },
+          "native": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "type": "string"
+              },
+              "amount_minor": {
+                "type": "integer"
+              },
+              "currency": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          },
+          "payment_method": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "claim_id",
+          "line_no",
+          "expense_date",
+          "merchant",
+          "account_code",
+          "native",
+          "fx_rate_nanos",
+          "fx_rate",
+          "fx_rate_date",
+          "fx_rate_source",
+          "functional",
+          "business_purpose",
+          "de_minimis_flag"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Start a draft personal-card/cash reimbursement voucher.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "claim": {
+            "additionalProperties": false,
+            "properties": {
+              "claim_date": {
+                "type": "string"
+              },
+              "claimant": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "claimant",
+              "title"
+            ],
+            "type": "object"
+          },
+          "entity": {
+            "description": "Entity slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity",
+          "claim"
+        ],
+        "type": "object"
+      },
+      "name": "create_expense_claim",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "accrual_entry_id": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approved_at": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approved_by": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "claim_date": {
+            "type": "string"
+          },
+          "claim_number": {
+            "type": "integer"
+          },
+          "claimant": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "entity_id": {
+            "type": "string"
+          },
+          "entity_slug": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "account_code": {
+                  "type": "string"
+                },
+                "attachment_id": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "attendees_or_trip": {
+                  "type": "string"
+                },
+                "business_purpose": {
+                  "type": "string"
+                },
+                "claim_id": {
+                  "type": "string"
+                },
+                "de_minimis_flag": {
+                  "type": "boolean"
+                },
+                "expense_date": {
+                  "type": "string"
+                },
+                "functional": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "amount": {
+                      "type": "string"
+                    },
+                    "amount_minor": {
+                      "type": "integer"
+                    },
+                    "currency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "amount_minor",
+                    "amount",
+                    "currency"
+                  ],
+                  "type": "object"
+                },
+                "fx_rate": {
+                  "type": "string"
+                },
+                "fx_rate_date": {
+                  "type": "string"
+                },
+                "fx_rate_nanos": {
+                  "type": "integer"
+                },
+                "fx_rate_source": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "line_no": {
+                  "type": "integer"
+                },
+                "merchant": {
+                  "type": "string"
+                },
+                "native": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "amount": {
+                      "type": "string"
+                    },
+                    "amount_minor": {
+                      "type": "integer"
+                    },
+                    "currency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "amount_minor",
+                    "amount",
+                    "currency"
+                  ],
+                  "type": "object"
+                },
+                "payment_method": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "claim_id",
+                "line_no",
+                "expense_date",
+                "merchant",
+                "account_code",
+                "native",
+                "fx_rate_nanos",
+                "fx_rate",
+                "fx_rate_date",
+                "fx_rate_source",
+                "functional",
+                "business_purpose",
+                "de_minimis_flag"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "settlement_entry_id": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "submitted_at": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submitted_by": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "total_functional": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "type": "string"
+              },
+              "amount_minor": {
+                "type": "integer"
+              },
+              "currency": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "entity_id",
+          "claim_number",
+          "claimant",
+          "title",
+          "claim_date",
+          "status",
+          "total_functional",
+          "created_by",
+          "created_at"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Load canonical embedded OpenBooks accounting procedures (hard-rules, reconcile, close).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Procedure name: hard-rules, reconcile, or close",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "get_procedure",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "content"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "List the Chart of Accounts for an entity, including account codes, types, currencies, and IRS tax line mappings.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "entity": {
+            "description": "Entity slug (e.g., example-studio, example-holdings)",
+            "type": "string"
+          },
+          "include_inactive": {
+            "description": "Include archived accounts",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entity"
+        ],
+        "type": "object"
+      },
+      "name": "list_accounts",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "account_type": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "entity_id": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "is_active": {
+                  "type": "boolean"
+                },
+                "is_control_account": {
+                  "type": "boolean"
+                },
+                "is_system": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "parent_id": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "sub_type": {
+                  "type": "string"
+                },
+                "tax_line_code": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "entity_id",
+                "code",
+                "name",
+                "account_type",
+                "sub_type",
+                "currency",
+                "is_control_account",
+                "is_system",
+                "is_active",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "accounts"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "List receipt/statement metadata with books:// resource URIs for on-demand binary PDF reads via MCP resources/read.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "entity": {
+            "description": "Entity slug",
+            "type": "string"
+          },
+          "unlinked": {
+            "description": "Only return unlinked receipt inbox items",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entity"
+        ],
+        "type": "object"
+      },
+      "name": "list_attachments",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "attachments": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "byte_size": {
+                  "type": "integer"
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "download_path": {
+                  "type": "string"
+                },
+                "entity_id": {
+                  "type": "string"
+                },
+                "entity_slug": {
+                  "type": "string"
+                },
+                "extracted_text": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "links": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attachment_id": {
+                        "type": "string"
+                      },
+                      "created_at": {
+                        "type": "string"
+                      },
+                      "created_by": {
+                        "type": "string"
+                      },
+                      "target_id": {
+                        "type": "string"
+                      },
+                      "target_type": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "attachment_id",
+                      "target_type",
+                      "target_id",
+                      "created_by",
+                      "created_at"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "mime_type": {
+                  "type": "string"
+                },
+                "original_filename": {
+                  "type": "string"
+                },
+                "resource_uri": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string"
+                },
+                "storage_key": {
+                  "type": "string"
+                },
+                "uploaded_by": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "entity_id",
+                "sha256",
+                "mime_type",
+                "byte_size",
+                "original_filename",
+                "storage_key",
+                "uploaded_by",
+                "created_at",
+                "resource_uri",
+                "download_path"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "attachments"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "List all legal entities and subsidiary/elimination books accessible to the caller.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "list_entities",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "entities": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "consolidation_method": {
+                  "type": "string"
+                },
+                "country": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "default_basis": {
+                  "type": "string"
+                },
+                "entity_kind": {
+                  "type": "string"
+                },
+                "entity_type": {
+                  "type": "string"
+                },
+                "fiscal_year_start_month": {
+                  "type": "integer"
+                },
+                "functional_currency": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "legal_name": {
+                  "type": "string"
+                },
+                "ownership_bps": {
+                  "type": "integer"
+                },
+                "parent_entity_id": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "tax_form": {
+                  "type": "string"
+                },
+                "timezone": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "slug",
+                "legal_name",
+                "country",
+                "entity_kind",
+                "entity_type",
+                "tax_form",
+                "ownership_bps",
+                "consolidation_method",
+                "functional_currency",
+                "fiscal_year_start_month",
+                "default_basis",
+                "timezone",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "entities"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "List staged journal entry proposals for an entity.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "entity": {
+            "description": "Entity slug",
+            "type": "string"
+          },
+          "status": {
+            "description": "Filter: pending, approved, rejected",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity"
+        ],
+        "type": "object"
+      },
+      "name": "list_proposals",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "proposals": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "entity_id": {
+                  "type": "string"
+                },
+                "entity_slug": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "payload": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "entry_date": {
+                      "type": "string"
+                    },
+                    "entry_kind": {
+                      "type": "string"
+                    },
+                    "idempotency_key": {
+                      "type": "string"
+                    },
+                    "intercompany_pair_id": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "is_adjusting": {
+                      "type": "boolean"
+                    },
+                    "lines": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "account_code": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "string"
+                          },
+                          "amount_minor": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "currency": {
+                            "type": "string"
+                          },
+                          "dimensions": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "direction": {
+                            "type": "string"
+                          },
+                          "fx_rate": {
+                            "type": "string"
+                          },
+                          "fx_rate_date": {
+                            "type": "string"
+                          },
+                          "fx_rate_nanos": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "fx_source": {
+                            "type": "string"
+                          },
+                          "memo": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "account_code",
+                          "direction"
+                        ],
+                        "type": "object"
+                      },
+                      "type": [
+                        "null",
+                        "array"
+                      ]
+                    },
+                    "memo": {
+                      "type": "string"
+                    },
+                    "reference": {
+                      "type": "string"
+                    },
+                    "reverses_entry_id": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "entry_date",
+                    "description",
+                    "lines"
+                  ],
+                  "type": "object"
+                },
+                "posted_entry_id": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "proposed_at": {
+                  "type": "string"
+                },
+                "proposer_id": {
+                  "type": "string"
+                },
+                "proposer_label": {
+                  "type": "string"
+                },
+                "proposer_role": {
+                  "type": "string"
+                },
+                "resolved_at": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "review_note": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "reviewer_id": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "reviewer_label": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "reviewer_role": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "entity_id",
+                "kind",
+                "status",
+                "payload",
+                "proposer_id",
+                "proposer_role",
+                "proposed_at"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "proposals"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "List Layer-2 bank/card/processor staged transactions awaiting review. External bank memos and payee names are wrapped as untrusted data.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "entity": {
+            "description": "Entity slug",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Max rows (default 50)",
+            "type": "integer"
+          },
+          "status": {
+            "description": "Filter: pending, unmatched, matched, proposed, posted, ignored",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity"
+        ],
+        "type": "object"
+      },
+      "name": "list_staged_transactions",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "staged_transactions": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "amount": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "amount": {
+                      "type": "string"
+                    },
+                    "amount_minor": {
+                      "type": "integer"
+                    },
+                    "currency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "amount_minor",
+                    "amount",
+                    "currency"
+                  ],
+                  "type": "object"
+                },
+                "authorized_date": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "counterparty_name": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "entity_id": {
+                  "type": "string"
+                },
+                "entity_slug": {
+                  "type": "string"
+                },
+                "external_id": {
+                  "type": "string"
+                },
+                "fee_minor": {
+                  "type": "integer"
+                },
+                "fuzzy_duplicate_of": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "matched_entry_id": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "matched_entry_number": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "memo": {
+                  "type": "string"
+                },
+                "pending_external_id": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "proposal_id": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "raw_event_id": {
+                  "type": "string"
+                },
+                "source_id": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "suggested_account_code": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "suggested_rule_id": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "transaction_date": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "entity_id",
+                "source_id",
+                "raw_event_id",
+                "external_id",
+                "status",
+                "transaction_date",
+                "amount",
+                "counterparty_name",
+                "memo",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "untrusted_data_notice": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "untrusted_data_notice",
+          "staged_transactions"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Validate double-entry balance, FX conversion, and period locks without mutating the ledger.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "entity": {
+            "description": "Entity slug",
+            "type": "string"
+          },
+          "entry": {
+            "additionalProperties": false,
+            "description": "Journal entry payload to validate",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "entry_date": {
+                "type": "string"
+              },
+              "entry_kind": {
+                "type": "string"
+              },
+              "idempotency_key": {
+                "type": "string"
+              },
+              "intercompany_pair_id": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "is_adjusting": {
+                "type": "boolean"
+              },
+              "lines": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "account_code": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "string"
+                    },
+                    "amount_minor": {
+                      "type": [
+                        "null",
+                        "integer"
+                      ]
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "dimensions": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "direction": {
+                      "type": "string"
+                    },
+                    "fx_rate": {
+                      "type": "string"
+                    },
+                    "fx_rate_date": {
+                      "type": "string"
+                    },
+                    "fx_rate_nanos": {
+                      "type": [
+                        "null",
+                        "integer"
+                      ]
+                    },
+                    "fx_source": {
+                      "type": "string"
+                    },
+                    "memo": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "account_code",
+                    "direction"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "memo": {
+                "type": "string"
+              },
+              "reference": {
+                "type": "string"
+              },
+              "reverses_entry_id": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "entry_date",
+              "description",
+              "lines"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "entity",
+          "entry"
+        ],
+        "type": "object"
+      },
+      "name": "preview_journal_entry",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "balanced": {
+            "type": "boolean"
+          },
+          "entity_slug": {
+            "type": "string"
+          },
+          "entry_date": {
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "account_code": {
+                  "type": "string"
+                },
+                "account_id": {
+                  "type": "string"
+                },
+                "account_name": {
+                  "type": "string"
+                },
+                "cleared_at": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "dimension_value_ids": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "direction": {
+                  "type": "string"
+                },
+                "functional": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "amount": {
+                      "type": "string"
+                    },
+                    "amount_minor": {
+                      "type": "integer"
+                    },
+                    "currency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "amount_minor",
+                    "amount",
+                    "currency"
+                  ],
+                  "type": "object"
+                },
+                "fx_rate": {
+                  "type": "string"
+                },
+                "fx_rate_date": {
+                  "type": "string"
+                },
+                "fx_rate_nanos": {
+                  "type": "integer"
+                },
+                "fx_rate_source": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "line_no": {
+                  "type": "integer"
+                },
+                "memo": {
+                  "type": "string"
+                },
+                "native": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "amount": {
+                      "type": "string"
+                    },
+                    "amount_minor": {
+                      "type": "integer"
+                    },
+                    "currency": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "amount_minor",
+                    "amount",
+                    "currency"
+                  ],
+                  "type": "object"
+                },
+                "reconciliation_id": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              },
+              "required": [
+                "line_no",
+                "account_id",
+                "account_code",
+                "account_name",
+                "direction",
+                "native",
+                "fx_rate_nanos",
+                "fx_rate",
+                "fx_rate_date",
+                "fx_rate_source",
+                "functional"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "period_locked": {
+            "type": "boolean"
+          },
+          "total_credit": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "type": "string"
+              },
+              "amount_minor": {
+                "type": "integer"
+              },
+              "currency": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          },
+          "total_debit": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "type": "string"
+              },
+              "amount_minor": {
+                "type": "integer"
+              },
+              "currency": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          },
+          "validation_errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "entity_slug",
+          "entry_date",
+          "balanced",
+          "period_locked",
+          "total_debit",
+          "total_credit",
+          "lines"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Submit a balanced journal entry proposal for separate human/owner approval (enforces no-self-approval).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "entity": {
+            "description": "Entity slug",
+            "type": "string"
+          },
+          "entry": {
+            "additionalProperties": false,
+            "description": "Journal entry payload to validate",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "entry_date": {
+                "type": "string"
+              },
+              "entry_kind": {
+                "type": "string"
+              },
+              "idempotency_key": {
+                "type": "string"
+              },
+              "intercompany_pair_id": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "is_adjusting": {
+                "type": "boolean"
+              },
+              "lines": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "account_code": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "string"
+                    },
+                    "amount_minor": {
+                      "type": [
+                        "null",
+                        "integer"
+                      ]
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "dimensions": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "direction": {
+                      "type": "string"
+                    },
+                    "fx_rate": {
+                      "type": "string"
+                    },
+                    "fx_rate_date": {
+                      "type": "string"
+                    },
+                    "fx_rate_nanos": {
+                      "type": [
+                        "null",
+                        "integer"
+                      ]
+                    },
+                    "fx_source": {
+                      "type": "string"
+                    },
+                    "memo": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "account_code",
+                    "direction"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "memo": {
+                "type": "string"
+              },
+              "reference": {
+                "type": "string"
+              },
+              "reverses_entry_id": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "entry_date",
+              "description",
+              "lines"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "entity",
+          "entry"
+        ],
+        "type": "object"
+      },
+      "name": "propose_journal_entry",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "type": "string"
+          },
+          "entity_slug": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "entry_date": {
+                "type": "string"
+              },
+              "entry_kind": {
+                "type": "string"
+              },
+              "idempotency_key": {
+                "type": "string"
+              },
+              "intercompany_pair_id": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "is_adjusting": {
+                "type": "boolean"
+              },
+              "lines": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "account_code": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "string"
+                    },
+                    "amount_minor": {
+                      "type": [
+                        "null",
+                        "integer"
+                      ]
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "dimensions": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "direction": {
+                      "type": "string"
+                    },
+                    "fx_rate": {
+                      "type": "string"
+                    },
+                    "fx_rate_date": {
+                      "type": "string"
+                    },
+                    "fx_rate_nanos": {
+                      "type": [
+                        "null",
+                        "integer"
+                      ]
+                    },
+                    "fx_source": {
+                      "type": "string"
+                    },
+                    "memo": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "account_code",
+                    "direction"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "memo": {
+                "type": "string"
+              },
+              "reference": {
+                "type": "string"
+              },
+              "reverses_entry_id": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "entry_date",
+              "description",
+              "lines"
+            ],
+            "type": "object"
+          },
+          "posted_entry_id": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "proposed_at": {
+            "type": "string"
+          },
+          "proposer_id": {
+            "type": "string"
+          },
+          "proposer_label": {
+            "type": "string"
+          },
+          "proposer_role": {
+            "type": "string"
+          },
+          "resolved_at": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "review_note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewer_id": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewer_label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewer_role": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "entity_id",
+          "kind",
+          "status",
+          "payload",
+          "proposer_id",
+          "proposer_role",
+          "proposed_at"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Run deterministic financial reports (trial_balance, consolidated_trial_balance, pnl, balance_sheet, cash_flow, aging, 1099, coverage, sanity_check).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "account_code": {
+            "description": "Account code (for coverage)",
+            "type": "string"
+          },
+          "as_of": {
+            "description": "Cutoff date YYYY-MM-DD (for trial_balance, consolidated_trial_balance, balance_sheet, aging)",
+            "type": "string"
+          },
+          "basis": {
+            "description": "accrual or cash (for pnl)",
+            "type": "string"
+          },
+          "eliminate": {
+            "description": "Apply ASC 810 eliminations (default true for consolidated_trial_balance)",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "entity": {
+            "description": "Entity slug (or parent entity slug for consolidated_trial_balance)",
+            "type": "string"
+          },
+          "exclude_adjusting": {
+            "description": "Exclude CPA adjusting entries",
+            "type": "boolean"
+          },
+          "from_date": {
+            "description": "Start date YYYY-MM-DD (for pnl, cash_flow, coverage)",
+            "type": "string"
+          },
+          "report": {
+            "description": "Report name: trial_balance, consolidated_trial_balance, pnl, balance_sheet, cash_flow, aging, 1099, coverage, sanity_check",
+            "type": "string"
+          },
+          "side": {
+            "description": "ar or ap (for aging)",
+            "type": "string"
+          },
+          "tax_year": {
+            "description": "4-digit tax year (for 1099, sanity_check)",
+            "type": "integer"
+          },
+          "to_date": {
+            "description": "End date YYYY-MM-DD (for pnl, cash_flow, coverage)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report",
+          "entity"
+        ],
+        "type": "object"
+      },
+      "name": "query_reports"
+    },
+    {
+      "description": "Recompute the SHA-256 audit hash chain and verify posted double-entry balances and intercompany pair integrity.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "verify_ledger",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "account_count": {
+            "type": "integer"
+          },
+          "audit_head_hash": {
+            "type": "string"
+          },
+          "audit_rows": {
+            "type": "integer"
+          },
+          "checks": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "status",
+                "detail"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "dialect": {
+            "type": "string"
+          },
+          "entity_count": {
+            "type": "integer"
+          },
+          "healthy": {
+            "type": "boolean"
+          },
+          "posted_entries": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "healthy",
+          "dialect",
+          "entity_count",
+          "account_count",
+          "posted_entries",
+          "audit_rows",
+          "audit_head_hash",
+          "checks"
+        ],
+        "type": "object"
+      }
+    }
+  ],
+  "resource_templates": [
+    {
+      "description": "Fetch raw binary PDF, image, or statement bytes on demand (capped at 10 MiB).",
+      "name": "attachment-blob",
+      "title": "Attachment Binary Blob (PDF / Image / Statement)",
+      "uriTemplate": "books://entities/{entity}/attachments/{id}"
+    },
+    {
+      "description": "Canonical versioned OpenBooks accounting procedures (hard-rules, reconcile, close).",
+      "mimeType": "text/markdown",
+      "name": "accounting-procedure",
+      "title": "Embedded Accounting Procedure",
+      "uriTemplate": "books://procedures/{name}"
+    }
+  ]
+}

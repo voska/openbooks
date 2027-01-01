@@ -9,7 +9,7 @@ Self-hosted double-entry accounting in a single binary, for people and AI agents
 
 OpenBooks runs on a local SQLite file or a PostgreSQL server. Use it from the browser, the command line, a REST API, or an MCP client.
 
-[Website](https://books.cash) · [Documentation](https://books.cash/docs.html) · [Releases](https://github.com/voska/openbooks/releases)
+[Website](https://books.cash) · [Documentation](https://books.cash/docs/) · [Releases](https://github.com/voska/openbooks/releases)
 
 ## Quickstart
 

@@ -1,0 +1,281 @@
+{
+  "create-login-session": {
+    "label": "laptop-cli"
+  },
+  "approve-login-session": {
+    "role": "owner",
+    "entity_scope": [
+      "northwind"
+    ]
+  },
+  "create-entity": {
+    "slug": "northwind-eu",
+    "legal_name": "Northwind Europe GmbH",
+    "entity_type": "ccorp",
+    "functional_currency": "EUR",
+    "seed_default_chart": true
+  },
+  "create-account": {
+    "code": "6150",
+    "name": "AI & Compute Infrastructure",
+    "account_type": "expense",
+    "currency": "USD"
+  },
+  "update-account-tax-map": {
+    "tax_line_code": "sched_c:legal_professional"
+  },
+  "link-attachment": {
+    "target_type": "journal_entry",
+    "target_id": "01J..."
+  },
+  "create-counterparty": {
+    "code": "acme-legal",
+    "name": "Acme Legal LLP",
+    "is_vendor": true,
+    "is_1099_eligible": true,
+    "email": "billing@acme.example"
+  },
+  "create-dimension": {
+    "slug": "department",
+    "name": "Department"
+  },
+  "create-dimension-value": {
+    "code": "advisory",
+    "name": "Advisory Practice"
+  },
+  "create-document": {
+    "doc_type": "invoice",
+    "counterparty_code": "beacon-labs",
+    "issue_date": "2026-12-01",
+    "due_date": "2026-12-31",
+    "lines": [
+      {
+        "account_code": "4000",
+        "description": "December advisory retainer",
+        "amount": "18500.00"
+      }
+    ]
+  },
+  "void-document": {
+    "reason": "Superseded by revised invoice"
+  },
+  "post-entry": {
+    "entry_date": "2026-12-29",
+    "description": "December legal retainer",
+    "lines": [
+      {
+        "account_code": "6300",
+        "direction": "debit",
+        "amount": "2750.00"
+      },
+      {
+        "account_code": "2000",
+        "direction": "credit",
+        "amount": "2750.00"
+      }
+    ]
+  },
+  "preview-entry": {
+    "entry_date": "2026-12-29",
+    "description": "December legal retainer",
+    "lines": [
+      {
+        "account_code": "6300",
+        "direction": "debit",
+        "amount": "2750.00"
+      },
+      {
+        "account_code": "2000",
+        "direction": "credit",
+        "amount": "2750.00"
+      }
+    ]
+  },
+  "reverse-entry": {
+    "reverse_date": "2026-12-31",
+    "reason": "Reclassify retainer to prepaid expenses"
+  },
+  "create-expense-claim": {
+    "claimant": "Alex Rivera",
+    "title": "December client travel",
+    "claim_date": "2026-12-20"
+  },
+  "approve-expense-claim": {
+    "payable_account_code": "2200"
+  },
+  "add-expense-claim-line": {
+    "expense_date": "2026-12-18",
+    "merchant": "Delta Air Lines",
+    "account_code": "6500",
+    "amount": "412.50",
+    "business_purpose": "Q4 advisory workshop"
+  },
+  "settle-expense-claim": {
+    "bank_account_code": "1000",
+    "payable_account_code": "2200",
+    "settle_date": "2026-12-28"
+  },
+  "run-fx-revaluation": {
+    "account_code": "1020",
+    "as_of_date": "2026-12-31",
+    "closing_fx_rate": "1.0850",
+    "auto_reverse": true
+  },
+  "record-payment": {
+    "direction": "inflow",
+    "counterparty_code": "beacon-labs",
+    "bank_account_code": "1000",
+    "payment_date": "2026-12-15",
+    "amount": "18500.00",
+    "payment_method": "ach"
+  },
+  "lock-period": {
+    "through_date": "2026-11-30",
+    "mode": "soft_close",
+    "reason": "November close pending CPA review"
+  },
+  "reopen-period": {
+    "reason": "Post late bank fee adjustment"
+  },
+  "create-proposal": {
+    "entry_date": "2026-12-29",
+    "description": "December legal retainer",
+    "lines": [
+      {
+        "account_code": "6300",
+        "direction": "debit",
+        "amount": "2750.00"
+      },
+      {
+        "account_code": "2000",
+        "direction": "credit",
+        "amount": "2750.00"
+      }
+    ]
+  },
+  "approve-proposal": {
+    "note": "Verified against engagement letter"
+  },
+  "reject-proposal": {
+    "note": "Duplicate of December legal accrual"
+  },
+  "start-reconciliation": {
+    "account_code": "1000",
+    "statement_start_date": "2026-12-01",
+    "statement_end_date": "2026-12-31",
+    "statement_opening": "0.00",
+    "statement_ending": "18500.00"
+  },
+  "finalize-reconciliation": {
+    "line_ids": [
+      "01J..."
+    ]
+  },
+  "create-rule": {
+    "name": "AWS hosting",
+    "match_memo": "AWS",
+    "direction": "outflow",
+    "target_account_code": "6100",
+    "priority": 10
+  },
+  "create-schedule": {
+    "name": "Annual cloud software license",
+    "schedule_kind": "prepaid",
+    "start_date": "2026-01-01",
+    "total_periods": 12,
+    "total_amount": "12000.00",
+    "currency": "USD",
+    "debit_account_code": "6100",
+    "credit_account_code": "1200"
+  },
+  "run-schedule-period": {
+    "period_key": "2026-01",
+    "run_date": "2026-01-31"
+  },
+  "create-source": {
+    "name": "Mercury Operating",
+    "adapter": "mercury",
+    "ledger_account_code": "1000",
+    "institution_name": "Mercury"
+  },
+  "ingest-source-batch": {
+    "next_cursor": "2026-12-31",
+    "records": [
+      {
+        "external_id": "merc_tx_20261215_01",
+        "transaction_date": "2026-12-15",
+        "amount_minor": -14900,
+        "currency": "USD",
+        "counterparty_name": "Amazon Web Services",
+        "memo": "AWS monthly hosting",
+        "raw_payload_json": "{\"id\":\"merc_tx_20261215_01\"}"
+      }
+    ]
+  },
+  "sync-source": {
+    "start_date": "2026-12-01",
+    "end_date": "2026-12-31"
+  },
+  "bulk-post-staged-transactions": {
+    "items": [
+      {
+        "staged_id": "01J...",
+        "target_account_code": "6100",
+        "memo": "AWS monthly hosting"
+      }
+    ]
+  },
+  "ignore-staged-transaction": {
+    "reason": "Duplicate pending authorization"
+  },
+  "match-staged-transaction": {
+    "entry_id": "01J..."
+  },
+  "post-staged-transaction": {
+    "target_account_code": "6100",
+    "memo": "AWS monthly hosting"
+  },
+  "parse-statement": {
+    "filename": "december-checking.csv",
+    "currency": "USD",
+    "content": "Date,Description,Amount\n2026-12-15,AWS Hosting,-149.00\n"
+  },
+  "post-intercompany": {
+    "entry_date": "2026-12-20",
+    "description": "Shared cloud hosting allocation",
+    "from_entity": "northwind",
+    "from_lines": [
+      {
+        "account_code": "1400",
+        "direction": "debit",
+        "amount": "500.00"
+      },
+      {
+        "account_code": "1000",
+        "direction": "credit",
+        "amount": "500.00"
+      }
+    ],
+    "to_entity": "northwind-labs",
+    "to_lines": [
+      {
+        "account_code": "6100",
+        "direction": "debit",
+        "amount": "500.00"
+      },
+      {
+        "account_code": "2500",
+        "direction": "credit",
+        "amount": "500.00"
+      }
+    ]
+  },
+  "create-token": {
+    "label": "bookkeeper-agent",
+    "role": "agent_proposer",
+    "pack": "bank-sync",
+    "entity_scope": [
+      "northwind"
+    ]
+  }
+}

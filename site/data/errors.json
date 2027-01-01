@@ -1,0 +1,57 @@
+[
+  {
+    "code": 0,
+    "name": "ok",
+    "description": "Command succeeded"
+  },
+  {
+    "code": 1,
+    "name": "error",
+    "description": "General or unexpected runtime error"
+  },
+  {
+    "code": 2,
+    "name": "usage",
+    "description": "Invalid CLI flags, arguments, or request syntax"
+  },
+  {
+    "code": 3,
+    "name": "empty",
+    "description": "Query succeeded with zero matching results"
+  },
+  {
+    "code": 4,
+    "name": "auth_required",
+    "description": "Missing, expired, or invalid credentials"
+  },
+  {
+    "code": 5,
+    "name": "not_found",
+    "description": "Requested entity, account, or resource not found"
+  },
+  {
+    "code": 6,
+    "name": "forbidden",
+    "description": "Authenticated actor lacks required role, pack, or approval authority"
+  },
+  {
+    "code": 7,
+    "name": "rate_limited",
+    "description": "Upstream bank/provider or server rate limit reached"
+  },
+  {
+    "code": 8,
+    "name": "retryable",
+    "description": "Transient network, lock, or upstream error; safe to retry with same idempotency key"
+  },
+  {
+    "code": 9,
+    "name": "invariant_violation",
+    "description": "Accounting invariant refused mutation (unbalanced entry, locked period, failed tie-out, CAS conflict)"
+  },
+  {
+    "code": 10,
+    "name": "config",
+    "description": "Invalid or missing configuration, profile, or master key"
+  }
+]

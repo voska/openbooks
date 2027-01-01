@@ -369,9 +369,12 @@ input:focus-visible,
 }
 
 .code-label {
-  font-family: var(--font-mono);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 22px;
+  line-height: 20px;
+  font-weight: 500;
   color: var(--ink-2);
 }
 
@@ -804,84 +807,6 @@ input:focus-visible,
   padding-right: 0;
 }
 
-/* ---------- Docs Page Layout (Plain text sidebar + 680px reading column) ---------- */
-
-.docs-layout {
-  margin-top: 48px;
-  display: grid;
-  grid-template-columns: 200px minmax(0, 680px);
-  gap: 64px;
-  align-items: start;
-}
-
-.docs-sidebar {
-  position: sticky;
-  top: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.docs-sidebar a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--ink-2);
-}
-
-.docs-sidebar a:hover {
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.docs-article h1 {
-  margin: 0 0 16px;
-  font-size: 40px;
-  line-height: 46px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-}
-
-.docs-article section {
-  margin-top: 64px;
-  scroll-margin-top: 24px;
-}
-
-.docs-article section:first-of-type {
-  margin-top: 40px;
-}
-
-.docs-article h2 {
-  margin: 0 0 16px;
-  font-size: 24px;
-  line-height: 32px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-
-.docs-article p {
-  margin: 0 0 16px;
-  font-size: 17px;
-  line-height: 28px;
-  color: var(--ink-2);
-}
-
-.docs-article code:not(pre code) {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  color: var(--ink);
-  background: var(--subtle);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 5px;
-}
-
-.docs-article .code-panel {
-  margin: 16px 0 24px;
-}
-
 /* ---------- Footer (one calm row) ---------- */
 
 .site-footer {
@@ -922,19 +847,9 @@ input:focus-visible,
 
 @media (max-width: 960px) {
   .break-grid,
-  .skin-grid,
-  .docs-layout {
+  .skin-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
-  }
-
-  .docs-sidebar {
-    position: static;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 8px 16px;
-    padding-bottom: 16px;
-    border-bottom: 1px solid var(--border);
   }
 }
 
@@ -1082,7 +997,6 @@ input:focus-visible,
 
 @media (pointer: coarse) {
   .copy-btn,
-  .docs-sidebar a,
   .footer-links a {
     min-height: 44px;
   }
