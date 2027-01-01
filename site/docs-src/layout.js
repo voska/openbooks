@@ -1,6 +1,16 @@
 // Shared HTML page shell for all /docs/* pages.
 import { escapeHtml } from './highlight.js';
-import { DOCS_NAV, FLAT_NAV } from './nav.js';
+import { DOCS_NAV, FLAT_NAV, OLD_ANCHOR_SLUGS } from './nav.js';
+import {
+  SITE_ORIGIN,
+  buildDocsBreadcrumbs,
+  buildDocsJsonLd,
+  ogImageAltForDocs,
+  ogImagePathForDocs,
+  renderFaviconHead,
+  renderSocialMeta,
+  serializeJsonLd,
+} from './seo.js';
 
 function renderSidebarNav(currentHref) {
   return DOCS_NAV.map((group) => {
@@ -13,6 +23,25 @@ function renderSidebarNav(currentHref) {
       .join('\n          ');
     return `<div class="nav-group"><div class="nav-group-label">${escapeHtml(group.group)}</div>\n          ${links}\n        </div>`;
   }).join('\n        ');
+}
+
+function renderBreadcrumbs(breadcrumbs) {
+  if (!breadcrumbs || breadcrumbs.length === 0) return '';
+  const items = breadcrumbs
+    .map((crumb, idx) => {
+      const isLast = idx === breadcrumbs.length - 1;
+      if (isLast) {
+        return `<li aria-current="page">${escapeHtml(crumb.name)}</li>`;
+      }
+      return `<li><a href="${escapeHtml(crumb.href)}">${escapeHtml(crumb.name)}</a></li>`;
+    })
+    .join('\n          ');
+  return `
+        <nav class="docs-crumbs" aria-label="Breadcrumb">
+          <ol>
+            ${items}
+          </ol>
+        </nav>`;
 }
 
 function renderTOC(toc) {
@@ -54,12 +83,59 @@ function renderPrevNext(currentHref) {
   return `<nav class="docs-pager" aria-label="Documentation pagination">${prevHtml}${nextHtml}</nav>`;
 }
 
+function renderLegacyAnchorRedirect(slug) {
+  if (slug !== '') return '';
+  const slugsJson = JSON.stringify(OLD_ANCHOR_SLUGS);
+  return `
+    <script>
+      (function () {
+        var s = (location.hash || '').slice(1).toLowerCase();
+        var known = ${slugsJson};
+        if (known.indexOf(s) >= 0) location.replace('/docs/' + s + '/');
+      })();
+    </script>`;
+}
+
+export function getDocsPageTitle(page) {
+  if (page.seoTitle) return page.seoTitle;
+  return page.slug === ''
+    ? 'OpenBooks Documentation — Guides & Reference'
+    : `${page.title} — OpenBooks Docs`;
+}
+
 export function renderDocsPage(page) {
   const sidebarHtml = renderSidebarNav(page.href);
+  const breadcrumbs = buildDocsBreadcrumbs(page);
+  const breadcrumbHtml = renderBreadcrumbs(breadcrumbs);
   const { aside: tocAside, inline: tocInline } = renderTOC(page.toc);
   const pagerHtml = renderPrevNext(page.href);
-  const pageTitle = page.slug === '' ? 'Documentation — OpenBooks' : `${page.title} — OpenBooks Docs`;
+  const pageTitle = getDocsPageTitle(page);
   const metaDesc = page.description || 'OpenBooks self-hosted double-entry accounting documentation.';
+  const canonicalUrl = `${SITE_ORIGIN}${page.href}`;
+  const ogImagePath = ogImagePathForDocs(page.slug);
+  const ogImageUrl = `${SITE_ORIGIN}${ogImagePath}`;
+  const ogImageAlt = ogImageAltForDocs(page.title, page.card);
+  const ogTitle = page.slug === '' ? 'OpenBooks Documentation' : `${page.title} — OpenBooks`;
+  const ogType = page.slug === '' ? 'website' : 'article';
+  const faviconHead = renderFaviconHead();
+  const socialMeta = renderSocialMeta({
+    canonicalUrl,
+    ogType,
+    ogTitle,
+    description: metaDesc,
+    ogImagePath,
+    ogImageAlt,
+  });
+  const jsonLd = serializeJsonLd(
+    buildDocsJsonLd({
+      page,
+      canonicalUrl,
+      ogImageUrl,
+      dateModified: page.lastmod,
+      breadcrumbs,
+    })
+  );
+  const legacyHashScript = renderLegacyAnchorRedirect(page.slug);
 
   return `<!doctype html>
 <html lang="en">
@@ -68,7 +144,9 @@ export function renderDocsPage(page) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>${escapeHtml(pageTitle)}</title>
     <meta name="description" content="${escapeHtml(metaDesc)}" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    ${socialMeta}
+    ${faviconHead}
+    <script type="application/ld+json">${jsonLd}</script>
     <script>
       (function () {
         try {
@@ -81,7 +159,7 @@ export function renderDocsPage(page) {
           if (dark) document.documentElement.setAttribute('data-theme', 'dark');
         } catch (e) {}
       })();
-    </script>
+    </script>${legacyHashScript}
   </head>
   <body class="docs-body">
     <a class="skip-link" href="#docs-main">Skip to content</a>
@@ -147,7 +225,7 @@ export function renderDocsPage(page) {
         ${sidebarHtml}
       </aside>
 
-      <main id="docs-main" class="docs-content">
+      <main id="docs-main" class="docs-content">${breadcrumbHtml}
         <article class="docs-article">
           <h1 class="docs-h1">${escapeHtml(page.title)}</h1>
           ${page.description ? `<p class="docs-lead">${escapeHtml(page.description)}</p>` : ''}
@@ -171,6 +249,7 @@ export function renderDocsPage(page) {
             <a href="/">Home</a>
             <a href="https://github.com/voska/openbooks">GitHub</a>
             <a href="https://github.com/voska/openbooks/releases">Releases</a>
+            <a href="/llms.txt">llms.txt</a>
           </div>
         </footer>
       </main>

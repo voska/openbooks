@@ -1,5 +1,8 @@
 // Vite plugin that compiles docs-src/pages/*.md + site/data/*.json into virtual HTML pages
-// at /docs/<slug>/index.html and emits /docs/search-index.json.
+// at /docs/<slug>/index.html, injects homepage JSON-LD, and emits:
+//   - /docs/search-index.json
+//   - /sitemap.xml (canonical HTML pages only, honest git lastmod)
+//   - /llms.txt, /llms-full.txt, /docs/*.md, /openapi.json (developer/agent docs mirrors)
 
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -10,16 +13,33 @@ import { renderMarkdownPage } from './markdown.js';
 import { renderDocsPage } from './layout.js';
 import { buildSearchIndex } from './search.js';
 import { validateDocs } from './validate.js';
+import {
+  SITE_ORIGIN,
+  buildHomeJsonLd,
+  buildLlmsFullTxt,
+  buildLlmsTxt,
+  getDocsPageLastMod,
+  getHomeLastMod,
+  getReleaseVersion,
+  markdownMirrorPath,
+  renderCleanMarkdown,
+  renderSitemapXml,
+  serializeJsonLd,
+} from './seo.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SITE_DIR = resolve(__dirname, '..');
 const PAGES_DIR = resolve(__dirname, 'pages');
+const OPENAPI_PATH = resolve(SITE_DIR, 'data/openapi.json');
 
 function compileAllPages() {
   const refData = loadReferenceData();
+  const version = getReleaseVersion();
+  const homeLastMod = getHomeLastMod();
   const pages = [];
   const byVirtualId = new Map();
   const byUrlPath = new Map();
+  const markdownByUrl = new Map();
 
   for (const item of FLAT_NAV) {
     const filePath = resolve(PAGES_DIR, item.file);
@@ -31,24 +51,68 @@ function compileAllPages() {
       pageTitle: item.title,
       refData,
     });
-    const html = renderDocsPage(page);
+    const lastmod = getDocsPageLastMod(item);
+    const canonicalUrl = `${SITE_ORIGIN}${item.href}`;
+    const cleanMarkdown = renderCleanMarkdown({
+      body: page.rawBody,
+      title: page.title,
+      description: page.description,
+      canonicalUrl,
+      refData,
+    });
+    const pageWithMeta = { ...page, lastmod, cleanMarkdown };
+    const html = renderDocsPage(pageWithMeta);
     const virtualPath = item.slug
       ? resolve(SITE_DIR, 'docs', item.slug, 'index.html')
       : resolve(SITE_DIR, 'docs', 'index.html');
     const entryKey = item.slug ? `docs/${item.slug}` : 'docs/index';
+    const mdFile = markdownMirrorPath(item.slug);
 
-    const compiled = { ...page, html, virtualPath, entryKey };
+    const compiled = { ...pageWithMeta, html, virtualPath, entryKey, mdFile };
     pages.push(compiled);
     byVirtualId.set(virtualPath, compiled);
     byUrlPath.set(item.href, compiled);
     byUrlPath.set(item.href.replace(/\/$/, ''), compiled);
     byUrlPath.set(`${item.href}index.html`, compiled);
+    markdownByUrl.set(`/${mdFile}`, cleanMarkdown);
   }
 
-  validateDocs({ pagesDir: PAGES_DIR, pages, cliData: refData.cli });
+  const sitemapEntries = [
+    { loc: `${SITE_ORIGIN}/`, lastmod: homeLastMod },
+    ...pages.map((p) => ({
+      loc: `${SITE_ORIGIN}${p.href}`,
+      lastmod: p.lastmod,
+    })),
+  ];
+  const sitemapXml = renderSitemapXml(sitemapEntries);
+  const llmsTxt = buildLlmsTxt(pages, version);
+  const llmsFullTxt = buildLlmsFullTxt(pages, version);
+  const openapiRaw = readFileSync(OPENAPI_PATH, 'utf8');
+  const homeJsonLd = serializeJsonLd(buildHomeJsonLd({ version, dateModified: homeLastMod }));
   const searchIndex = buildSearchIndex(pages);
 
-  return { pages, byVirtualId, byUrlPath, searchIndex };
+  validateDocs({
+    siteDir: SITE_DIR,
+    pagesDir: PAGES_DIR,
+    pages,
+    cliData: refData.cli,
+    llmsTxt,
+    sitemapXml,
+    homeJsonLd,
+  });
+
+  return {
+    pages,
+    byVirtualId,
+    byUrlPath,
+    markdownByUrl,
+    searchIndex,
+    sitemapXml,
+    llmsTxt,
+    llmsFullTxt,
+    openapiRaw,
+    homeJsonLd,
+  };
 }
 
 export function docsPlugin() {
@@ -64,7 +128,7 @@ export function docsPlugin() {
       const state = ensureCompiled();
       const inputs = {
         main: resolve(SITE_DIR, 'index.html'),
-        docsRedirect: resolve(SITE_DIR, 'docs.html'),
+        notFound: resolve(SITE_DIR, '404.html'),
       };
       for (const page of state.pages) {
         inputs[page.entryKey] = page.virtualPath;
@@ -93,6 +157,14 @@ export function docsPlugin() {
       if (page) return page.html;
       return null;
     },
+    transformIndexHtml(html) {
+      if (!html.includes('<!-- @seo:home-jsonld -->')) return html;
+      const state = ensureCompiled();
+      return html.replace(
+        '<!-- @seo:home-jsonld -->',
+        `<script type="application/ld+json">${state.homeJsonLd}</script>`
+      );
+    },
     generateBundle() {
       const state = ensureCompiled();
       this.emitFile({
@@ -100,6 +172,33 @@ export function docsPlugin() {
         fileName: 'docs/search-index.json',
         source: JSON.stringify(state.searchIndex),
       });
+      this.emitFile({
+        type: 'asset',
+        fileName: 'sitemap.xml',
+        source: state.sitemapXml,
+      });
+      this.emitFile({
+        type: 'asset',
+        fileName: 'llms.txt',
+        source: state.llmsTxt,
+      });
+      this.emitFile({
+        type: 'asset',
+        fileName: 'llms-full.txt',
+        source: state.llmsFullTxt,
+      });
+      this.emitFile({
+        type: 'asset',
+        fileName: 'openapi.json',
+        source: state.openapiRaw,
+      });
+      for (const page of state.pages) {
+        this.emitFile({
+          type: 'asset',
+          fileName: page.mdFile,
+          source: page.cleanMarkdown,
+        });
+      }
     },
     configureServer(server) {
       server.watcher.add(PAGES_DIR);
@@ -112,14 +211,38 @@ export function docsPlugin() {
 
       server.middlewares.use(async (req, res, next) => {
         const url = (req.url || '/').split('?')[0];
+        const state = ensureCompiled();
         if (url === '/docs/search-index.json') {
-          const state = ensureCompiled();
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
           res.end(JSON.stringify(state.searchIndex));
           return;
         }
+        if (url === '/sitemap.xml') {
+          res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+          res.end(state.sitemapXml);
+          return;
+        }
+        if (url === '/llms.txt') {
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          res.end(state.llmsTxt);
+          return;
+        }
+        if (url === '/llms-full.txt') {
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          res.end(state.llmsFullTxt);
+          return;
+        }
+        if (url === '/openapi.json') {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(state.openapiRaw);
+          return;
+        }
+        if (state.markdownByUrl.has(url)) {
+          res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+          res.end(state.markdownByUrl.get(url));
+          return;
+        }
         if (url.startsWith('/docs') && !url.endsWith('.html') && !url.includes('.')) {
-          const state = ensureCompiled();
           const page = state.byUrlPath.get(url) || state.byUrlPath.get(`${url}/`);
           if (page) {
             const transformed = await server.transformIndexHtml(url, page.html);

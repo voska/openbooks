@@ -1,6 +1,8 @@
 ---
 title: Install
-description: Install OpenBooks with Homebrew, Scoop, Linux packages, Docker, or from source. Every release bundles the CLI, REST server, MCP server, and embedded web UI.
+seoTitle: Install OpenBooks (Homebrew, Docker, Helm) — OpenBooks Docs
+description: Install OpenBooks with Homebrew, Scoop, Linux packages, Docker, or from source. Every release bundles the CLI, REST API, MCP server, and embedded web UI.
+card: Homebrew, Scoop, Docker, or from source.
 ---
 
 No external database, runtime, or daemon is required for local SQLite books.

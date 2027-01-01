@@ -1,6 +1,8 @@
 ---
 title: REST API
-description: OpenAPI 3.1 HTTP API under /v1 with Bearer authentication, exact integer-cent money encoding, and RFC 9457 error responses.
+seoTitle: REST API Reference (OpenAPI 3.1) — OpenBooks Docs
+description: OpenAPI 3.1 HTTP API at /v1 with Bearer auth, integer-cent money encoding, Idempotency-Key support, and RFC 9457 Problem Details error responses.
+card: An OpenAPI 3.1 API with exact money values.
 ---
 
 `books serve` mounts the API at `/v1`, serves the OpenAPI 3.1 schema at `/v1/openapi.json`, and serves interactive Scalar docs at `/v1/docs`.

@@ -1,6 +1,8 @@
 ---
 title: Configuration
-description: Configure local SQLite and remote server profiles in ~/.config/books/config.toml, understand flag and environment variable precedence, and check every BOOKS_* variable.
+seoTitle: Configuration, Profiles & Env Vars — OpenBooks Docs
+description: Configure local SQLite and remote server profiles in config.toml, inspect flag and profile precedence, and browse every BOOKS_* environment variable.
+card: Profiles, flags, and every BOOKS_* variable.
 ---
 
 OpenBooks resolves its target database or remote server using predictable precedence so you can switch between local folders and hosted servers without repeating `--db` or `--server` on every call.

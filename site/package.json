@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --port 4173",
     "build": "vite build",
-    "preview": "vite preview --port 4173"
+    "preview": "vite preview --port 4173",
+    "og": "node scripts/generate-og.mjs"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^6.0.0",

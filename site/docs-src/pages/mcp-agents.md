@@ -1,6 +1,8 @@
 ---
 title: Agents and MCP
-description: Connect Claude or any MCP 2026-07-28 client with a scoped agent_proposer token. Agents inspect reports, preview entries, and draft proposals; approval always requires a different identity.
+seoTitle: AI Agents & MCP 2026-07-28 Server — OpenBooks Docs
+description: Connect Claude or any MCP client with a scoped agent_proposer token. Agents inspect reports and draft proposals; approval requires a separate identity.
+card: Agents draft entries. Someone else approves.
 ---
 
 OpenBooks implements Model Context Protocol `2026-07-28` over stateless Streamable HTTP at `/mcp` (plus an optional `--stdio` mode for local desktop clients). Every MCP call runs through the same RBAC, API pack, entity scope, and database triggers as the CLI and REST API.

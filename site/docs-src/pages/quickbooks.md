@@ -1,6 +1,8 @@
 ---
 title: Move from QuickBooks
-description: Import your Chart of Accounts, dimensions, counterparties, and transaction history from QuickBooks Online, then verify every account against QBO's Trial Balance to the penny.
+seoTitle: Migrate from QuickBooks Online — OpenBooks Docs
+description: Import your QuickBooks Online Chart of Accounts, contacts, and history via CLI or JSON export, then verify every account against QBO's Trial Balance.
+card: Import your history and match it to the penny.
 ---
 
 OpenBooks imports QuickBooks Online books from either a live authenticated `qbo` CLI session (`--from-cli`) or an offline folder of QBO JSON exports (`--dir`). When QBO's Trial Balance is included, OpenBooks compares every account's net balance against its own Trial Balance and exits `9` if any account is off by `$0.01` or more.

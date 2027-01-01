@@ -1,6 +1,8 @@
 ---
 title: Banks and reconciliation
-description: Connect bank, card, processor, and payroll feeds through an immutable 3-stage pipeline, automate rules, and finalize monthly reconciliations at exact $0.00 variance.
+seoTitle: Bank Feeds & Reconciliation — OpenBooks Docs
+description: Connect Mercury, Stripe, Plaid, SimpleFIN, Brex, Airwallex, OFX, and CSV feeds through an immutable 3-stage pipeline and reconcile to $0.00 variance.
+card: Connect feeds and reconcile to $0.00.
 ---
 
 External feeds never write directly into the General Ledger. Every sync passes through three layers:

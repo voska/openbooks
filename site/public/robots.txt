@@ -1,0 +1,7 @@
+# OpenBooks (https://books.cash)
+# All search engines, AI answer engines, and coding agents are welcome.
+
+User-agent: *
+Allow: /
+
+Sitemap: https://books.cash/sitemap.xml

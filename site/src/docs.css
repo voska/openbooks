@@ -207,6 +207,51 @@ html[data-theme='dark'][data-skin-preview='espresso'] {
   min-width: 0;
 }
 
+/* Subtle Breadcrumb Trail (mirrors BreadcrumbList JSON-LD; shares first line with rail/TOC) */
+.docs-crumbs {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-3);
+}
+
+.docs-crumbs ol {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docs-crumbs li {
+  display: flex;
+  min-width: 0;
+}
+
+.docs-crumbs li + li::before {
+  content: '/' / '';
+  margin: 0 8px;
+}
+
+.docs-crumbs a {
+  color: var(--ink-2);
+}
+
+@media (hover: hover) {
+  .docs-crumbs a:hover {
+    color: var(--ink);
+  }
+}
+
+@media (pointer: coarse) {
+  .docs-crumbs a {
+    align-items: center;
+    display: inline-flex;
+    min-height: 44px;
+    margin: -12px -8px;
+    padding: 0 8px;
+  }
+}
+
 .docs-h1 {
   margin: 0 0 16px;
   font-size: 40px;

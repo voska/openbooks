@@ -119,7 +119,9 @@ function renderTabsBlock(syncGroup, inner, renderSubMd, idCounter) {
 export function renderMarkdownPage({ raw, slug, pageHref, pageTitle, refData }) {
   const { meta, body } = parseFrontmatter(raw);
   const title = meta.title || pageTitle;
+  const seoTitle = meta.seoTitle || '';
   const description = meta.description || '';
+  const card = meta.card || '';
 
   const toc = [];
   const headings = new Set();
@@ -322,7 +324,10 @@ export function renderMarkdownPage({ raw, slug, pageHref, pageTitle, refData }) 
     slug,
     href: pageHref,
     title,
+    seoTitle,
     description,
+    card,
+    rawBody: body,
     html,
     toc: orderedToc,
     headings,

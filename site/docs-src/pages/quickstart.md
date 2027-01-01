@@ -1,6 +1,8 @@
 ---
 title: Quickstart
-description: Create a company, post an entry, and check that the books balance.
+seoTitle: Quickstart: First Company & Entry — OpenBooks Docs
+description: Install books, create a local SQLite company folder, post a balanced journal entry, run Profit & Loss, and verify the SHA-256 ledger hash chain.
+card: Create a company and post your first entry.
 ---
 
 ## 1. Install and create a company folder

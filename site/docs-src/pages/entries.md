@@ -1,6 +1,8 @@
 ---
 title: Journal entries
-description: Post balanced entries with integer minor-unit precision, convert foreign currencies with explicit FX rates, reverse mistakes without silent edits, pair intercompany entries, and review proposals.
+seoTitle: Journal Entries, FX & Proposals — OpenBooks Docs
+description: Post balanced double-entry journals with integer minor-unit precision, multi-currency FX rates, immutable reversals, intercompany pairs, and proposals.
+card: Post, reverse, and review balanced entries.
 ---
 
 Every posted invoice, bill, payment, reimbursement, payroll run, and manual adjustment lands in `journal_entries` and `journal_lines`. Once posted, database triggers forbid modifying or deleting financial columns.

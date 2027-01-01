@@ -1,6 +1,8 @@
 ---
 title: Access and keys
-description: Manage human users with one-time invite links, OIDC SSO, SCIM 2.0, and trusted reverse-proxy headers alongside scoped API keys, five RBAC roles, six capability packs, and AES-256-GCM encryption.
+seoTitle: Users, OIDC SSO, SCIM & API Keys — OpenBooks Docs
+description: Manage human accounts with invites, OIDC SSO, SCIM 2.0, and proxy auth alongside scoped API keys, five RBAC roles, six packs, and AES-256-GCM keys.
+card: Users, SSO, roles, and scoped API keys.
 ---
 
 OpenBooks separates **human accounts** (for owners, CPAs, bookkeepers, and viewers signing into the web UI) from **API keys** (for scripts, the CLI, and AI agents). Both enforce the same three independent checks on every CLI, REST, and MCP request: a **role**, an optional **API capability pack**, and an optional **company allowlist** (`--entities`). Effective permissions are the intersection of the role and the pack.

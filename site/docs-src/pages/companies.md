@@ -1,6 +1,8 @@
 ---
 title: Companies and accounts
-description: Configure single companies or multi-entity parent-subsidiary groups, customize your Chart of Accounts, map IRS tax lines, tag dimensions, and run ASC 810 consolidations.
+seoTitle: Companies, Accounts & Consolidation — OpenBooks Docs
+description: Configure single or multi-entity groups, customize your Chart of Accounts, map IRS tax lines, tag dimensions, and run ASC 810 consolidations.
+card: Charts of accounts, entities, consolidation.
 ---
 
 One OpenBooks database can hold a single company or an entire multi-entity group. Every ledger table is isolated by `entity_id`, and parent-subsidiary trees share atomic intercompany postings and consolidating eliminations.

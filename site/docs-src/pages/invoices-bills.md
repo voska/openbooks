@@ -1,6 +1,8 @@
 ---
 title: Invoices, bills and reimbursements
-description: Manage unified customers and vendors, issue invoices and bills, record partial payments with realized FX, substantiate personal reimbursements, store receipts, and automate schedules.
+seoTitle: Invoices, Bills & Reimbursements — OpenBooks Docs
+description: Manage customers and vendors, issue invoices and bills, record partial payments with realized FX, substantiate expense claims, and store receipts.
+card: Track invoices, bills, payments, and receipts.
 ---
 
 Subledger documents do not drift from the General Ledger: issuing an invoice or bill posts its balanced double-entry journal entry, and payments clear open balances through explicit allocations.

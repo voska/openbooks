@@ -1,6 +1,8 @@
 ---
 title: Exit codes and errors
+seoTitle: Exit Codes (0–10) & HTTP Errors — OpenBooks Docs
 description: Fixed semantic CLI exit codes (0–10), HTTP RFC 9457 Problem Details status mapping, and how to diagnose common accounting and policy refusals.
+card: What each exit code and HTTP error means.
 ---
 
 OpenBooks returns deterministic exit codes from `0` to `10` so shell scripts, CI jobs, and AI agents can branch reliably without grepping error prose. Inspect the live table anytime with `books exit-codes --json`.

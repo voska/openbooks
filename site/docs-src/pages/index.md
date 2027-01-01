@@ -1,6 +1,8 @@
 ---
 title: Documentation
+seoTitle: OpenBooks Documentation — Guides & Reference
 description: Self-hosted double-entry accounting in one binary. Run it on a local SQLite folder or a PostgreSQL server from the browser, CLI, REST API, or MCP.
+card: Double-entry accounting in one binary.
 ---
 
 ## Start by job

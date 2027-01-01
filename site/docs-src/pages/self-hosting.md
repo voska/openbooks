@@ -1,6 +1,8 @@
 ---
 title: Self-hosting
-description: Deploy OpenBooks with Docker Compose (PostgreSQL 16 + RustFS) or Kubernetes Helm, configure OIDC SSO, SCIM 2.0, trusted proxies, TLS, backups, and safe upgrades.
+seoTitle: Self-Hosting with Docker & Helm — OpenBooks Docs
+description: Deploy OpenBooks with Docker Compose (PostgreSQL 16 + RustFS) or Kubernetes Helm, with OIDC SSO, SCIM 2.0, reverse proxies, TLS, and online backups.
+card: Run it with Docker Compose or Helm.
 ---
 
 The same `books` binary serves local single-file SQLite folders and multi-user hosted PostgreSQL servers. Background sync jobs run inside `books serve` using a database lease table — no Redis or external worker queue is required.

@@ -1,6 +1,8 @@
 ---
 title: Interface
-description: Use the embedded web UI as-is, override its @layer books-base design tokens with --ui-css, swap in your own frontend with --ui-dir, or run headless with --no-ui.
+seoTitle: Embedded Web UI & CSS Theming — OpenBooks Docs
+description: Use OpenBooks' embedded web UI as-is, override @layer books-base design tokens with --ui-css, serve your own frontend with --ui-dir, or run --no-ui.
+card: Restyle the web UI, replace it, or turn it off.
 ---
 
 OpenBooks embeds its web UI inside the Go binary at `/`. You can keep it, restyle it with a single CSS file, replace it with your own static build, or turn it off completely without forking the codebase.

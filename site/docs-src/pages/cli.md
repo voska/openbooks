@@ -1,6 +1,8 @@
 ---
 title: CLI
-description: Every command, flag, output format, and dry-run option generated directly from the books binary.
+seoTitle: books CLI Reference & Flags — OpenBooks Docs
+description: Complete reference for every books CLI command, flag, JSON/TSV output mode, and --dry-run check generated directly from the OpenBooks binary.
+card: Every command, flag, and output format.
 ---
 
 Parseable output goes to `stdout`; hints and errors go to `stderr`. Run `books schema [command] --json` to inspect the live schema from your installed binary.

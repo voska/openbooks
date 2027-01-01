@@ -1,6 +1,8 @@
 ---
 title: Reports and close
+seoTitle: Financial Reports, Close & CPA Packet — OpenBooks Docs
 description: Run accrual and cash financial statements, lock closed periods, track tax-year 1099 thresholds, and export a verified CPA Tax-Preparer ZIP packet.
+card: Run reports, lock periods, hand off to your CPA.
 ---
 
 All reports are deterministic queries over posted `journal_entries`, `journal_lines`, and `allocations`. Cash Basis P&L is derived from direct cash entries plus pro-rata allocations settled during the report window — no separate cash ledger is needed.
