@@ -548,6 +548,7 @@ type SchemaCmd struct {
 type NodeSchema struct {
 	Name        string       `json:"name"`
 	Help        string       `json:"help"`
+	DryRun      bool         `json:"dry_run,omitempty"`
 	Flags       []FlagSchema `json:"flags,omitempty"`
 	Positionals []ArgSchema  `json:"positionals,omitempty"`
 	Subcommands []NodeSchema `json:"subcommands,omitempty"`
@@ -555,11 +556,26 @@ type NodeSchema struct {
 
 // FlagSchema describes a CLI flag.
 type FlagSchema struct {
-	Name    string   `json:"name"`
-	Short   string   `json:"short,omitempty"`
-	Env     []string `json:"env,omitempty"`
-	Default string   `json:"default,omitempty"`
-	Help    string   `json:"help,omitempty"`
+	Name     string   `json:"name"`
+	Short    string   `json:"short,omitempty"`
+	Required bool     `json:"required,omitempty"`
+	Enum     []string `json:"enum,omitempty"`
+	Env      []string `json:"env,omitempty"`
+	Default  string   `json:"default,omitempty"`
+	Help     string   `json:"help,omitempty"`
+}
+
+// BuildRootSchema constructs the full machine-readable CLI schema from the Kong command tree.
+func BuildRootSchema() (NodeSchema, error) {
+	var root Root
+	parser, err := kong.New(&root,
+		kong.Name("books"),
+		kong.Description("OpenBooks — headless, self-hosted double-entry accounting for humans and AI agents."),
+	)
+	if err != nil {
+		return NodeSchema{}, fmt.Errorf("build kong parser: %w", err)
+	}
+	return buildNodeSchema(parser.Model.Node), nil
 }
 
 // ArgSchema describes a positional argument.
@@ -615,15 +631,22 @@ func buildNodeSchema(node *kong.Node) NodeSchema {
 		Name: node.Name,
 		Help: node.Help,
 	}
+	if node.Type == kong.CommandNode && len(node.Children) == 0 {
+		ns.DryRun = allowsDryRun(node.Path())
+	}
 	for _, f := range node.Flags {
 		if f.Hidden {
 			continue
 		}
 		fs := FlagSchema{
-			Name:    "--" + f.Name,
-			Env:     f.Envs,
-			Default: f.Default,
-			Help:    f.Help,
+			Name:     "--" + f.Name,
+			Required: f.Required,
+			Env:      f.Envs,
+			Default:  f.Default,
+			Help:     f.Help,
+		}
+		if strings.TrimSpace(f.Enum) != "" {
+			fs.Enum = f.EnumSlice()
 		}
 		if f.Short != 0 {
 			fs.Short = "-" + string(f.Short)

@@ -174,11 +174,19 @@ func ResolveTarget(cfg File, profileFlag, dbFlag, serverFlag, entityFlag string)
 		}
 	}
 
-	if strings.TrimSpace(dbFlag) != "" {
+	hasDB := strings.TrimSpace(dbFlag) != ""
+	hasServer := strings.TrimSpace(serverFlag) != ""
+	if hasDB {
 		resolved.DB = strings.TrimSpace(dbFlag)
+		if !hasServer {
+			resolved.Server = ""
+		}
 	}
-	if strings.TrimSpace(serverFlag) != "" {
+	if hasServer {
 		resolved.Server = strings.TrimSpace(serverFlag)
+		if !hasDB {
+			resolved.DB = ""
+		}
 	}
 	if strings.TrimSpace(entityFlag) != "" {
 		resolved.Entity = strings.TrimSpace(entityFlag)

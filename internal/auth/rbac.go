@@ -172,6 +172,46 @@ var packRegistry = map[PackName]PackSpec{
 	},
 }
 
+// RoleSpec documents a built-in RBAC role and its granted permissions.
+type RoleSpec struct {
+	Role        domain.Role  `json:"role"`
+	Permissions []Permission `json:"permissions"`
+}
+
+// AllRoles returns all built-in RBAC roles in privilege order with sorted permissions.
+func AllRoles() []RoleSpec {
+	order := []domain.Role{
+		domain.RoleOwner,
+		domain.RoleAccountant,
+		domain.RoleBookkeeper,
+		domain.RoleAgentProposer,
+		domain.RoleReadOnly,
+	}
+	out := make([]RoleSpec, 0, len(order))
+	for _, r := range order {
+		perms := append([]Permission(nil), rolePermissions[r]...)
+		slices.Sort(perms)
+		out = append(out, RoleSpec{Role: r, Permissions: perms})
+	}
+	return out
+}
+
+// AllPermissions returns every defined granular permission in sorted order.
+func AllPermissions() []Permission {
+	seen := map[Permission]bool{}
+	var out []Permission
+	for _, perms := range rolePermissions {
+		for _, p := range perms {
+			if !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // AllPacks returns all documented capability packs in deterministic order.
 func AllPacks() []PackSpec {
 	order := []PackName{

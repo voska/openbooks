@@ -67,6 +67,24 @@ func TestConfigRoundTripAndPrecedence(t *testing.T) {
 		t.Fatalf("unexpected overridden target: %+v", got)
 	}
 
+	// Explicit --server clears inherited local DB from an active local profile.
+	got, err = config.ResolveTarget(reloaded, "", "", "https://books.remote.example", "")
+	if err != nil {
+		t.Fatalf("ResolveTarget --server override: %v", err)
+	}
+	if got.Server != "https://books.remote.example" || got.DB != "" {
+		t.Fatalf("expected --server to clear active local DB, got %+v", got)
+	}
+
+	// Explicit --db clears inherited remote Server from an active remote profile.
+	got, err = config.ResolveTarget(reloaded, "prod-server", "/tmp/override.db", "", "")
+	if err != nil {
+		t.Fatalf("ResolveTarget --db override: %v", err)
+	}
+	if got.DB != "/tmp/override.db" || got.Server != "" {
+		t.Fatalf("expected --db to clear remote server, got %+v", got)
+	}
+
 	// Unknown explicit profile returns ExitConfig.
 	_, err = config.ResolveTarget(reloaded, "nonexistent", "", "", "")
 	if errfmt.CodeOf(err) != errfmt.ExitConfig {
